@@ -1,0 +1,356 @@
+// Lantern Court controller: campaign progress, duel input (mouse + keyboard),
+// deterministic screenshot states (?shot=duel|title|victory|defeat) and a
+// self-test mode (?test=1) that exercises the engine end to end.
+
+import { RIVALS, STARTER_DECK, cardById } from './cards.js';
+import {
+  beginTurn, canPlay, crownCount, draftChoices, endTurn, logLine, newDuel,
+  playCard, rivalTakeTurn, unitStrike, updateCrowns,
+} from './engine.js';
+import { defeatHtml, duelHtml, titleHtml, victoryHtml } from './render.js';
+import { isMuted, setMuted, sfx } from './audio.js';
+
+const stage = document.getElementById('stage');
+const params = new URLSearchParams(location.search);
+
+function fitStage() {
+  const scale = Math.min(innerWidth / 1280, innerHeight / 800);
+  stage.style.transform = `scale(${scale})`;
+}
+addEventListener('resize', fitStage);
+fitStage();
+
+// ---------- campaign ----------
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem('lantern-court-campaign');
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved.deck) && saved.deck.length >= 12) return saved;
+    }
+  } catch { /* storage unavailable: play session-only */ }
+  return { cleared: 0, deck: [...STARTER_DECK], score: 0 };
+}
+const campaign = loadCampaign();
+function saveCampaign() {
+  try { localStorage.setItem('lantern-court-campaign', JSON.stringify(campaign)); } catch { /* session-only */ }
+}
+
+let screen = 'title';
+let difficulty = 'court';
+let state = null;
+let draftIds = [];
+const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false };
+
+function defaultHint() {
+  if (!state) return '';
+  const ready = state.player.board.filter((u) => u?.ready).length;
+  return ready
+    ? `<b>${ready} unit${ready > 1 ? 's' : ''} ready to strike.</b><br>Click a glowing unit, or play a card from your hand.`
+    : 'Pick a card from your hand.<br>Match elements to build <b>Harmony ×N</b>.';
+}
+
+function render() {
+  if (screen === 'title') stage.innerHTML = titleHtml(campaign, { difficulty });
+  else if (screen === 'duel') stage.innerHTML = duelHtml(state, ui);
+  else if (screen === 'victory') stage.innerHTML = victoryHtml(state, draftIds, campaign);
+  else if (screen === 'defeat') stage.innerHTML = defeatHtml(state, campaign);
+  for (const side of state ? [state.player, state.rival] : []) {
+    for (const unit of side.board) if (unit) unit.flash = null;
+  }
+}
+
+function startDuel(rivalIndex) {
+  state = newDuel({
+    rivalIndex, difficulty,
+    playerDeck: campaign.deck,
+    seed: (Date.now() % 100000) + rivalIndex * 131,
+  });
+  ui.selected = null;
+  ui.targetLanes = [];
+  ui.banner = `DUEL ${rivalIndex + 1} — ${RIVALS[rivalIndex].name.toUpperCase()}`;
+  ui.hint = defaultHint();
+  screen = 'duel';
+  render();
+  setTimeout(() => { ui.banner = null; if (screen === 'duel') render(); }, 1600);
+}
+
+function afterAction() {
+  ui.selected = null;
+  ui.targetLanes = [];
+  if (state.phase === 'won') {
+    draftIds = draftChoices(state);
+    campaign.score += state.score;
+    if (state.rivalIndex >= campaign.cleared) campaign.cleared = Math.min(8, state.rivalIndex + 1);
+    saveCampaign();
+    sfx.win();
+    screen = 'victory';
+  } else if (state.phase === 'lost') {
+    sfx.lose();
+    screen = 'defeat';
+  } else {
+    ui.hint = defaultHint();
+  }
+  render();
+}
+
+function targetsFor(card) {
+  const p = state.player;
+  const r = state.rival;
+  if (card.kind === 'unit') return [0, 1, 2].filter((l) => !p.board[l]).map((l) => `mine:${l}`);
+  if (card.fx.buff) return [0, 1, 2].filter((l) => p.board[l]).map((l) => `mine:${l}`);
+  if (card.fx.bolt || card.fx.boltUnit) return [0, 1, 2].filter((l) => r.board[l]).map((l) => `theirs:${l}`);
+  return [];
+}
+
+function selectHand(index) {
+  const cardId = state.player.hand[index];
+  if (!cardId) return;
+  const card = cardById(cardId);
+  if (!canPlay(state, 'player', cardId)) {
+    ui.hint = card.cost > state.player.lanterns
+      ? `<b>${card.name}</b> needs ${card.cost} lanterns — you have ${state.player.lanterns} lit.`
+      : 'Your three courts are full. Strike, or end the turn.';
+    sfx.hurt();
+    render();
+    return;
+  }
+  if (ui.selected === index) {
+    // Clicking a selected spell again casts it at the rival hero / board.
+    if (card.kind === 'spell' && !card.fx.buff && !card.fx.boltUnit) {
+      playCard(state, 'player', index, { hero: 'rival' });
+      sfx.play(state.harmony.chain);
+      afterAction();
+    }
+    return;
+  }
+  ui.selected = index;
+  ui.targetLanes = targetsFor(card);
+  sfx.select();
+  ui.hint = card.kind === 'unit'
+    ? `<b>${card.name}</b> selected — click a glowing court to place it.`
+    : card.fx.buff
+      ? `<b>${card.name}</b> — click one of your units to bless it.`
+      : (card.fx.bolt || card.fx.boltUnit)
+        ? `<b>${card.name}</b> — click an enemy unit${card.fx.bolt ? ', or click the card again to strike the rival hero' : ''}.`
+        : `<b>${card.name}</b> — click the card again to cast it.`;
+  render();
+}
+
+function clickSlot(side, lane) {
+  if (ui.selected == null) return;
+  const index = ui.selected;
+  const card = cardById(state.player.hand[index]);
+  const key = `${side}:${lane}`;
+  if (!ui.targetLanes.includes(key)) return;
+  const target = card.kind === 'unit' || card.fx.buff || card.fx.bolt || card.fx.boltUnit ? { lane } : {};
+  const result = playCard(state, 'player', index, target);
+  if (result.ok) {
+    sfx.play(result.chain);
+    if (card.fx.healHero || card.fx.shield) sfx.heal();
+  }
+  afterAction();
+}
+
+function doEndTurn() {
+  if (!state || state.turn !== 'player' || state.phase !== 'play') return;
+  ui.selected = null;
+  ui.targetLanes = [];
+  ui.banner = 'RIVAL\u2019S TURN';
+  endTurn(state);
+  sfx.turn();
+  render();
+  setTimeout(() => {
+    ui.banner = null;
+    const skill = Math.min(0.97, Math.max(0.05,
+      RIVALS[state.rivalIndex].skill + { casual: -0.18, court: 0, champion: 0.12 }[difficulty]));
+    rivalTakeTurn(state, skill);
+    if (state.phase === 'play') ui.banner = 'YOUR TURN';
+    afterAction();
+    setTimeout(() => { ui.banner = null; if (screen === 'duel') render(); }, 1100);
+  }, 750);
+}
+
+stage.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action],[data-hand],[data-slot],[data-unit],[data-rival],[data-difficulty],[data-draft]');
+  if (!el) return;
+  const action = el.dataset.action;
+  if (action === 'begin') startDuel(Math.min(campaign.cleared, 7));
+  else if (action === 'retry') startDuel(state.rivalIndex);
+  else if (action === 'to-title') { screen = 'title'; render(); }
+  else if (action === 'mute') { setMuted(!isMuted()); ui.muted = isMuted(); render(); }
+  else if (action === 'end-turn') doEndTurn();
+  else if (action === 'concede') { state.player.hp = 0; state.phase = 'lost'; afterAction(); }
+  else if (el.dataset.difficulty) { difficulty = el.dataset.difficulty; sfx.select(); render(); }
+  else if (el.dataset.rival != null && screen === 'title') startDuel(Number(el.dataset.rival));
+  else if (el.dataset.draft != null) {
+    campaign.deck.push(draftIds[Number(el.dataset.draft)]);
+    saveCampaign();
+    sfx.draft();
+    screen = 'title';
+    render();
+  } else if (el.dataset.hand != null && screen === 'duel') selectHand(Number(el.dataset.hand));
+  else if (el.dataset.slot && screen === 'duel') clickSlot(el.dataset.slot, Number(el.dataset.lane));
+  else if (el.dataset.unit === 'mine' && screen === 'duel') {
+    const lane = Number(el.dataset.lane);
+    if (ui.selected != null && ui.targetLanes.includes(`mine:${lane}`)) clickSlot('mine', lane);
+    else if (state.player.board[lane]?.ready) {
+      unitStrike(state, 'player', lane);
+      sfx.strike();
+      afterAction();
+    }
+  } else if (el.dataset.unit === 'theirs' && screen === 'duel') {
+    clickSlot('theirs', Number(el.dataset.lane));
+  }
+});
+
+addEventListener('keydown', (event) => {
+  if (screen !== 'duel') {
+    if (event.key === 'Enter' && screen === 'title') startDuel(Math.min(campaign.cleared, 7));
+    return;
+  }
+  if (event.key >= '1' && event.key <= '8') selectHand(Number(event.key) - 1);
+  else if (event.key === 'Enter') doEndTurn();
+  else if (event.key === 'Escape') { ui.selected = null; ui.targetLanes = []; ui.hint = defaultHint(); render(); }
+  else if (event.key.toLowerCase() === 'm') { setMuted(!isMuted()); ui.muted = isMuted(); render(); }
+});
+
+// ---------- deterministic screenshot states ----------
+function unitAt(id, atk, hp, ready, guard = false) {
+  const card = cardById(id);
+  return { uid: 100 + atk * 7 + hp, id, name: card.name, el: card.el, art: card.art, atk, hp, maxHp: card.hp, ready, guard, flash: null };
+}
+
+function shotDuel() {
+  state = newDuel({ rivalIndex: 3, difficulty: 'court', seed: 42 });
+  state.round = 6;
+  state.player.hp = 24; state.player.shield = 3;
+  state.player.lanterns = 5; state.player.maxLanterns = 7;
+  state.rival.hp = 19;
+  state.player.board = [unitAt('ember-dancer', 5, 3, true), unitAt('harbour-turtle', 2, 8, false, true), null];
+  state.rival.board = [unitAt('ash-stag', 4, 5, false, true), unitAt('tide-oracle', 2, 4, false), unitAt('briar-hound', 3, 3, false)];
+  state.player.hand = ['cinder-fox', 'ember-dancer', 'spark-rite', 'still-water', 'pyre-serpent'];
+  state.rival.hand = ['koi-squire', 'mist-crane', 'glass-shield', 'undertow'];
+  state.player.deck = state.player.deck.slice(0, 11);
+  state.harmony = { chain: 3, lastEl: 'ember', best: 3 };
+  state.log = [
+    'You play Lantern Moth — Harmony ×3!',
+    'Ember Dancer strikes Ash Stag for 6.',
+    'Mira of the Tide Court plays Briar Hound.',
+    'Three crowns at dawn — the court draws you a card and mends 2.',
+  ];
+  updateCrowns(state);
+  ui.selected = 1;
+  ui.targetLanes = ['mine:2'];
+  ui.hint = '<b>Ember Dancer</b> selected — click the glowing Thorn Court.<br>Harmony ×3 makes her a <b>6/3</b> on arrival.';
+  screen = 'duel';
+  render();
+}
+
+function shotTitle() {
+  campaign.cleared = 3;
+  campaign.deck = [...STARTER_DECK, 'moon-whale', 'festival-fire', 'nine-lantern-dragon'];
+  campaign.score = 1240;
+  screen = 'title';
+  render();
+}
+
+function shotVictory() {
+  state = newDuel({ rivalIndex: 7, difficulty: 'court', seed: 99 });
+  state.phase = 'won';
+  state.player.hp = 17;
+  state.harmony.best = 4;
+  state.score = 1180;
+  campaign.cleared = 8;
+  draftIds = ['nine-lantern-dragon', 'moon-whale', 'lantern-blessing'];
+  screen = 'victory';
+  render();
+}
+
+function shotDefeat() {
+  state = newDuel({ rivalIndex: 5, difficulty: 'court', seed: 5 });
+  state.phase = 'lost';
+  state.round = 9;
+  state.harmony.best = 3;
+  state.player.board = [unitAt('thorn-sprite', 2, 1, false), unitAt('koi-squire', 1, 3, false), null];
+  state.rival.board = [unitAt('pyre-serpent', 7, 4, false), null, unitAt('ash-stag', 4, 2, false, true)];
+  updateCrowns(state);
+  campaign.cleared = 5;
+  screen = 'defeat';
+  render();
+}
+
+// ---------- self-test ----------
+function runSelfTest() {
+  const results = [];
+  const check = (name, cond) => results.push(`${cond ? 'PASS' : 'FAIL'} ${name}`);
+  const s = newDuel({ rivalIndex: 0, seed: 123 });
+  check('opening hand is 5', s.player.hand.length === 5);
+  check('rival hand is 5', s.rival.hand.length === 5);
+  check('first dawn lights 1 lantern', s.player.maxLanterns === 1 && s.player.lanterns === 1);
+  s.player.lanterns = 9; s.player.maxLanterns = 9;
+  s.player.hand = ['cinder-fox', 'lantern-moth', 'ember-dancer', 'spark-rite'];
+  check('play unit into court', playCard(s, 'player', 0, { lane: 0 }).ok && s.player.board[0]?.name === 'Cinder Fox');
+  check('occupied court refused', !playCard(s, 'player', 0, { lane: 0 }).ok);
+  playCard(s, 'player', 0, { lane: 1 });
+  check('harmony chain grows on matching element', s.harmony.chain === 2);
+  const dancer = playCard(s, 'player', 0, { lane: 2 });
+  check('harmony x3 buffs Ember Dancer to 6 attack', dancer.ok && s.player.board[2].atk === 6);
+  const rivalHpBefore = s.rival.hp;
+  playCard(s, 'player', 0, { hero: 'rival' });
+  check('harmony x4 Spark Rite deals 6 to hero', rivalHpBefore - s.rival.hp === 6);
+  check('swift unit may strike at once', unitStrike(s, 'player', 0).ok);
+  // Guard redirection
+  const g = newDuel({ rivalIndex: 0, seed: 9 });
+  g.player.board[0] = unitAt('cinder-fox', 2, 1, true);
+  g.rival.board[2] = unitAt('ash-stag', 4, 5, false, true);
+  const hpBefore = g.rival.hp;
+  unitStrike(g, 'player', 0);
+  check('guard turns aside a hero strike', g.rival.hp === hpBefore && g.rival.board[2].hp === 2);
+  // Crowns + dawn reward
+  const c = newDuel({ rivalIndex: 0, seed: 3 });
+  c.player.board = [unitAt('thorn-sprite', 2, 2, false), unitAt('koi-squire', 1, 3, false), unitAt('briar-hound', 3, 3, false)];
+  c.rival.board = [null, null, null];
+  c.player.hp = 20;
+  updateCrowns(c);
+  check('three crowns counted', crownCount(c, 'player') === 3);
+  c.turn = 'rival';
+  endTurn(c);
+  check('three-crown dawn mends 2', c.player.hp === 22);
+  check('lanterns grow each round', c.player.maxLanterns === 2);
+  // AI completes a full turn and hands play back
+  const a = newDuel({ rivalIndex: 3, seed: 77 });
+  endTurn(a);
+  rivalTakeTurn(a, 0.6);
+  check('rival AI takes a turn and returns play', a.turn === 'player' && a.round === 2);
+  // Full passive game reaches an ending
+  const f = newDuel({ rivalIndex: 7, seed: 2024 });
+  let steps = 0;
+  while (f.phase === 'play' && steps++ < 60) {
+    endTurn(f);
+    if (f.phase === 'play') rivalTakeTurn(f, 0.9);
+  }
+  check('passive player eventually loses to the Sovereign', f.phase === 'lost');
+  // Scripted win + draft
+  const w = newDuel({ rivalIndex: 0, seed: 4 });
+  w.player.lanterns = 9;
+  w.player.hand = ['spark-rite'];
+  w.rival.hp = 3;
+  playCard(w, 'player', 0, { hero: 'rival' });
+  check('lethal spell wins the duel', w.phase === 'won' && w.score > 0);
+  check('draft offers 3 distinct cards', new Set(draftChoices(w)).size === 3);
+  check('all 8 rivals defined', RIVALS.length === 8);
+  const passed = results.filter((r) => r.startsWith('PASS')).length;
+  const report = `LANTERN COURT SELF-TEST: ${passed}/${results.length} passed\n${results.join('\n')}`;
+  console.log(report);
+  stage.innerHTML = `<div class="panel test-report">${report}</div>`;
+  document.title = `test ${passed}/${results.length}`;
+}
+
+const shot = params.get('shot');
+if (params.get('test') === '1') runSelfTest();
+else if (shot === 'duel') shotDuel();
+else if (shot === 'title') shotTitle();
+else if (shot === 'victory') shotVictory();
+else if (shot === 'defeat') shotDefeat();
+else render();

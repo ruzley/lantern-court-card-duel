@@ -1,0 +1,320 @@
+// Lantern Court duel engine: turns, lantern energy, Harmony chains, court
+// crowns, combat and the rival AI. Pure state transitions — rendering lives
+// in render.js, input in main.js, so every rule here is unit-testable.
+
+import { CARD_POOL, RIVALS, STARTER_DECK, cardById } from './cards.js';
+
+let uidCounter = 1;
+export const nextUid = () => uidCounter++;
+
+export function makeRng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export function shuffle(deck, rng) {
+  const a = [...deck];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function freshSide(name, hp, deckIds, rng) {
+  return {
+    name, hp, maxHp: hp, shield: 0,
+    deck: shuffle(deckIds, rng), hand: [], discard: [],
+    board: [null, null, null], // one unit per court
+    lanterns: 0, maxLanterns: 0, ramp: 0,
+  };
+}
+
+export function rivalDeck(rivalIndex, rng) {
+  // Rivals lean into their element and grow heavier up the court steps.
+  const rival = RIVALS[rivalIndex];
+  const themed = CARD_POOL.filter((c) => c.el === rival.el).map((c) => c.id);
+  const others = CARD_POOL.filter((c) => c.el !== rival.el).map((c) => c.id);
+  const deck = [];
+  for (let i = 0; i < 14; i++) deck.push(themed[Math.floor(rng() * themed.length)]);
+  for (let i = 0; i < 10; i++) deck.push(others[Math.floor(rng() * others.length)]);
+  if (rivalIndex >= 4) deck.push('nine-lantern-dragon', 'moon-whale');
+  if (rivalIndex >= 6) deck.push('festival-fire', 'lantern-blessing');
+  return deck;
+}
+
+export function newDuel({ rivalIndex = 0, difficulty = 'court', playerDeck = STARTER_DECK, seed = 7 } = {}) {
+  const rng = makeRng(seed);
+  const rival = RIVALS[rivalIndex];
+  const diff = { casual: -4, court: 0, champion: 6 }[difficulty] ?? 0;
+  const state = {
+    rivalIndex, difficulty, seed, rng,
+    round: 1, turn: 'player', phase: 'play', // play | won | lost
+    player: freshSide('You, the Guest Duelist', 30, playerDeck, rng),
+    rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng),
+    harmony: { chain: 0, lastEl: null, best: 0 },
+    log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null],
+  };
+  drawCards(state, state.player, 5);
+  drawCards(state, state.rival, 5);
+  beginTurn(state, 'player');
+  logLine(state, `${rival.name} awaits across the three courts.`);
+  return state;
+}
+
+export function logLine(state, text) {
+  state.log.unshift(text);
+  if (state.log.length > 7) state.log.pop();
+}
+
+export function drawCards(state, side, n) {
+  for (let i = 0; i < n; i++) {
+    if (side.deck.length === 0) {
+      side.deck = shuffle(side.discard, state.rng);
+      side.discard = [];
+      if (side.deck.length === 0) return;
+    }
+    if (side.hand.length < 8) side.hand.push(side.deck.pop());
+  }
+}
+
+export function beginTurn(state, who) {
+  const side = state[who];
+  state.turn = who;
+  side.maxLanterns = Math.min(9, side.maxLanterns + 1 + side.ramp);
+  side.ramp = 0;
+  side.lanterns = side.maxLanterns;
+  for (const unit of side.board) if (unit) unit.ready = true;
+  // Tide Court boon: a Tide unit standing there mends at dawn.
+  const tideUnit = side.board[1];
+  if (tideUnit && tideUnit.el === 'tide') tideUnit.hp = Math.min(tideUnit.maxHp, tideUnit.hp + 1);
+  state.harmony = { chain: 0, lastEl: null, best: state.harmony.best };
+  if (state.round > 1 || who === 'rival') drawCards(state, side, 1);
+  updateCrowns(state);
+}
+
+export function updateCrowns(state) {
+  // A court is crowned by the side whose unit stands there unopposed or stronger.
+  state.crowns = [0, 1, 2].map((lane) => {
+    const p = state.player.board[lane];
+    const r = state.rival.board[lane];
+    if (p && (!r || p.atk + p.hp > r.atk + r.hp)) return 'player';
+    if (r && (!p || r.atk + r.hp > p.atk + p.hp)) return 'rival';
+    return null;
+  });
+}
+
+export function crownCount(state, who) {
+  return state.crowns.filter((c) => c === who).length;
+}
+
+function damageHero(state, side, amount, source) {
+  const blocked = Math.min(side.shield, amount);
+  side.shield -= blocked;
+  side.hp -= amount - blocked;
+  logLine(state, `${source} hits ${side.name} for ${amount}${blocked ? ` (${blocked} shielded)` : ''}.`);
+  checkEnd(state);
+}
+
+function damageUnit(state, owner, lane, amount, source) {
+  const unit = owner.board[lane];
+  if (!unit) return;
+  unit.hp -= amount;
+  unit.flash = 'hurt';
+  logLine(state, `${source} wounds ${unit.name} for ${amount}.`);
+  if (unit.hp <= 0) {
+    owner.discard.push(unit.id);
+    owner.board[lane] = null;
+    logLine(state, `${unit.name} gutters out like a spent lantern.`);
+  }
+  updateCrowns(state);
+}
+
+export function checkEnd(state) {
+  if (state.phase !== 'play') return;
+  if (state.rival.hp <= 0) {
+    state.phase = 'won';
+    state.score = Math.max(100, state.player.hp * 40 + crownCount(state, 'player') * 150 + state.harmony.best * 60 - state.round * 10);
+  } else if (state.player.hp <= 0) {
+    state.phase = 'lost';
+    state.score = Math.max(0, crownCount(state, 'player') * 100 + state.harmony.best * 40);
+  }
+}
+
+// Playing a card of the same element as the previous card this turn extends
+// the Harmony chain; the chain strengthens spells and Ember Dancers.
+export function noteHarmony(state, el) {
+  if (state.harmony.lastEl === el) state.harmony.chain += 1;
+  else state.harmony.chain = 1;
+  state.harmony.lastEl = el;
+  state.harmony.best = Math.max(state.harmony.best, state.harmony.chain);
+  return state.harmony.chain;
+}
+
+export function canPlay(state, who, cardId) {
+  const side = state[who];
+  const card = cardById(cardId);
+  if (!card || state.phase !== 'play' || state.turn !== who) return false;
+  if (card.cost > side.lanterns) return false;
+  if (card.kind === 'unit' && side.board.every(Boolean)) return false;
+  return true;
+}
+
+// target: { lane } for units and targeted spells, { hero: 'player'|'rival' } for bolts.
+export function playCard(state, who, handIndex, target = {}) {
+  const side = state[who];
+  const foe = who === 'player' ? state.rival : state.player;
+  const foeKey = who === 'player' ? 'rival' : 'player';
+  const cardId = side.hand[handIndex];
+  const card = cardById(cardId);
+  if (!card || !canPlay(state, who, cardId)) return { ok: false, why: 'cannot play' };
+  if (card.kind === 'unit' && (target.lane == null || side.board[target.lane])) {
+    return { ok: false, why: 'court occupied' };
+  }
+  side.hand.splice(handIndex, 1);
+  side.lanterns -= card.cost;
+  const chain = noteHarmony(state, card.el);
+  const bonus = Math.max(0, chain - 1);
+  logLine(state, `${side.name} plays ${card.name}${chain > 1 ? ` — Harmony ×${chain}!` : ''}`);
+
+  if (card.kind === 'unit') {
+    const unit = {
+      uid: nextUid(), id: card.id, name: card.name, el: card.el, art: card.art,
+      atk: card.atk + (card.fx.harmonyAtk ? bonus : 0),
+      hp: card.hp, maxHp: card.hp,
+      ready: Boolean(card.fx.swift), guard: Boolean(card.fx.guard), flash: 'born',
+    };
+    if (target.lane === 2 && card.el === 'thorn') { unit.hp += 2; unit.maxHp += 2; }
+    side.board[target.lane] = unit;
+  } else {
+    side.discard.push(card.id);
+  }
+
+  const fx = card.fx;
+  if (fx.pingHero) damageHero(state, foe, fx.pingHero + bonus, card.name);
+  if (fx.scorchAll) for (let lane = 0; lane < 3; lane++) if (foe.board[lane]) damageUnit(state, foe, lane, fx.scorchAll + bonus, card.name);
+  if (fx.bolt) {
+    if (target.hero) damageHero(state, target.hero === foeKey ? foe : side, fx.bolt + bonus, card.name);
+    else if (target.lane != null && foe.board[target.lane]) damageUnit(state, foe, target.lane, fx.bolt + bonus, card.name);
+    else damageHero(state, foe, fx.bolt + bonus, card.name);
+  }
+  if (fx.boltUnit && target.lane != null && foe.board[target.lane]) damageUnit(state, foe, target.lane, fx.boltUnit + bonus, card.name);
+  if (fx.healHero) { side.hp = Math.min(side.maxHp, side.hp + fx.healHero); logLine(state, `${side.name} mends ${fx.healHero}.`); }
+  if (fx.shield) side.shield += fx.shield;
+  if (fx.draw) drawCards(state, side, fx.draw);
+  if (fx.ramp) side.ramp += fx.ramp;
+  if (fx.buff && target.lane != null && side.board[target.lane]) {
+    const u = side.board[target.lane];
+    u.atk += fx.buff; u.hp += fx.buff; u.maxHp += fx.buff; u.flash = 'buffed';
+  }
+  if (fx.buffAll) for (const u of side.board) if (u) { u.atk += fx.buffAll; u.hp += fx.buffAll; u.maxHp += fx.buffAll; u.flash = 'buffed'; }
+  updateCrowns(state);
+  checkEnd(state);
+  return { ok: true, chain };
+}
+
+// A ready unit strikes across its court: the opposing unit, or the hero
+// behind an empty court. A Guard anywhere must be faced before the hero.
+export function unitStrike(state, who, lane) {
+  const side = state[who];
+  const foe = who === 'player' ? state.rival : state.player;
+  const unit = side.board[lane];
+  if (!unit || !unit.ready || state.phase !== 'play' || state.turn !== who) return { ok: false };
+  const courtBonus = lane === 0 && unit.el === 'ember' ? 1 : 0;
+  const power = unit.atk + courtBonus;
+  unit.ready = false;
+  unit.flash = 'struck';
+  const guardLane = foe.board.findIndex((u) => u && u.guard);
+  const defender = foe.board[lane];
+  if (defender) {
+    const back = defender.atk + (lane === 0 && defender.el === 'ember' ? 1 : 0);
+    damageUnit(state, foe, lane, power, unit.name);
+    if (side.board[lane]) damageUnit(state, side, lane, back, defender.name);
+  } else if (guardLane >= 0) {
+    damageUnit(state, foe, guardLane, power, unit.name);
+    logLine(state, `${unit.name} is turned aside by the Guard.`);
+  } else {
+    damageHero(state, foe, power, unit.name);
+  }
+  updateCrowns(state);
+  checkEnd(state);
+  return { ok: true };
+}
+
+export function endTurn(state) {
+  if (state.phase !== 'play') return;
+  if (state.turn === 'player') {
+    beginTurn(state, 'rival');
+  } else {
+    state.round += 1;
+    beginTurn(state, 'player');
+    // Holding all three crowns at dawn: the court itself rewards you.
+    if (crownCount(state, 'player') === 3) {
+      drawCards(state, state.player, 1);
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 2);
+      logLine(state, 'Three crowns at dawn — the court draws you a card and mends 2.');
+    }
+  }
+}
+
+// The rival AI: chain its element for Harmony, fill courts, remove threats,
+// then strike. Skill scales how often it takes the greedy best line.
+export function rivalTakeTurn(state, skill = 0.5) {
+  const rival = state.rival;
+  let guard = 0;
+  while (state.phase === 'play' && guard++ < 12) {
+    const playable = rival.hand
+      .map((id, i) => ({ id, i, card: cardById(id) }))
+      .filter(({ id }) => canPlay(state, 'rival', id));
+    if (!playable.length) break;
+    playable.sort((a, b) => {
+      const harmonyA = a.card.el === state.harmony.lastEl ? 3 : 0;
+      const harmonyB = b.card.el === state.harmony.lastEl ? 3 : 0;
+      return (b.card.cost + harmonyB) - (a.card.cost + harmonyA);
+    });
+    const pick = state.rng() < skill ? playable[0] : playable[Math.floor(state.rng() * playable.length)];
+    const card = pick.card;
+    let target = {};
+    if (card.kind === 'unit') {
+      const empty = [0, 1, 2].filter((lane) => !rival.board[lane]);
+      target.lane = empty.find((lane) => lane === { ember: 0, tide: 1, thorn: 2 }[card.el]) ?? empty[0];
+    } else if (card.fx.bolt || card.fx.boltUnit) {
+      const threats = [0, 1, 2].filter((lane) => state.player.board[lane]);
+      if (threats.length && (card.fx.boltUnit || state.rng() < skill + 0.2)) {
+        target.lane = threats.sort((a, b) => state.player.board[b].atk - state.player.board[a].atk)[0];
+      } else target.hero = 'player';
+    } else if (card.fx.buff) {
+      const mine = [0, 1, 2].filter((lane) => rival.board[lane]);
+      if (!mine.length) break;
+      target.lane = mine[0];
+    }
+    const before = rival.hand.length;
+    playCard(state, 'rival', pick.i, target);
+    if (rival.hand.length === before) break;
+  }
+  for (let lane = 0; lane < 3; lane++) {
+    if (state.phase !== 'play') break;
+    if (rival.board[lane]?.ready) unitStrike(state, 'rival', lane);
+  }
+  if (state.phase === 'play') endTurn(state);
+}
+
+export function draftChoices(state, n = 3) {
+  const pool = CARD_POOL.filter((c) => c.cost >= 2);
+  const picks = [];
+  while (picks.length < n) {
+    const c = pool[Math.floor(state.rng() * pool.length)];
+    if (!picks.includes(c.id)) picks.push(c.id);
+  }
+  return picks;
+}
+
+export function starsFor(state) {
+  if (state.phase !== 'won') return 0;
+  if (state.player.hp >= 20) return 3;
+  if (state.player.hp >= 10) return 2;
+  return 1;
+}

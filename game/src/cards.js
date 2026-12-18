@@ -1,0 +1,73 @@
+// Lantern Court card pool: three elements, three courts, one Harmony chain.
+// Every card is original to this game; art is drawn from these fields at runtime.
+
+export const ELEMENTS = {
+  ember: { name: 'Ember', glyph: '▲', color: '#ff7a59', deep: '#8f2d1d', glow: '#ffb199' },
+  tide: { name: 'Tide', glyph: '●', color: '#2fd4c4', deep: '#0c5a63', glow: '#a7f3ea' },
+  thorn: { name: 'Thorn', glyph: '◆', color: '#ffc857', deep: '#7a5210', glow: '#ffe3a3' },
+};
+
+export const COURTS = [
+  { id: 'ember', name: 'Ember Court', boon: 'Ember units here strike for +1' },
+  { id: 'tide', name: 'Tide Court', boon: 'Tide units here mend 1 each dawn' },
+  { id: 'thorn', name: 'Thorn Court', boon: 'Thorn units here gain +2 health' },
+];
+
+// kind: unit | spell. fx keys are interpreted by engine.js playCardEffects.
+export const CARD_POOL = [
+  { id: 'cinder-fox', name: 'Cinder Fox', el: 'ember', kind: 'unit', cost: 1, atk: 2, hp: 1, art: 'fox', text: 'Swift — may strike at once.', fx: { swift: true } },
+  { id: 'lantern-moth', name: 'Lantern Moth', el: 'ember', kind: 'unit', cost: 2, atk: 2, hp: 3, art: 'moth', text: 'On play: deal 1 to the rival hero.', fx: { pingHero: 1 } },
+  { id: 'ember-dancer', name: 'Ember Dancer', el: 'ember', kind: 'unit', cost: 3, atk: 4, hp: 3, art: 'dancer', text: '+1 atk per Harmony chain.', fx: { harmonyAtk: true } },
+  { id: 'ash-stag', name: 'Ash Stag', el: 'ember', kind: 'unit', cost: 4, atk: 4, hp: 5, art: 'stag', text: 'Guard — foes must face the stag first.', fx: { guard: true } },
+  { id: 'pyre-serpent', name: 'Pyre Serpent', el: 'ember', kind: 'unit', cost: 6, atk: 7, hp: 6, art: 'serpent', text: 'On play: scorch all foes for 2.', fx: { scorchAll: 2 } },
+  { id: 'nine-lantern-dragon', name: 'Nine-Lantern Dragon', el: 'ember', kind: 'unit', cost: 8, atk: 9, hp: 9, art: 'dragon', text: 'Swift. The court itself holds its breath.', fx: { swift: true } },
+  { id: 'spark-rite', name: 'Spark Rite', el: 'ember', kind: 'spell', cost: 2, art: 'flame', text: 'Deal 3 damage to any unit or hero.', fx: { bolt: 3 } },
+  { id: 'festival-fire', name: 'Festival Fire', el: 'ember', kind: 'spell', cost: 5, art: 'burst', text: 'Deal 3 damage to all enemy units.', fx: { scorchAll: 3 } },
+
+  { id: 'koi-squire', name: 'Koi Squire', el: 'tide', kind: 'unit', cost: 1, atk: 1, hp: 3, art: 'koi', text: 'On play: draw a card.', fx: { draw: 1 } },
+  { id: 'mist-crane', name: 'Mist Crane', el: 'tide', kind: 'unit', cost: 2, atk: 3, hp: 2, art: 'crane', text: 'Swift — may strike at once.', fx: { swift: true } },
+  { id: 'tide-oracle', name: 'Tide Oracle', el: 'tide', kind: 'unit', cost: 3, atk: 2, hp: 4, art: 'oracle', text: 'On play: draw 2 cards.', fx: { draw: 2 } },
+  { id: 'harbour-turtle', name: 'Harbour Turtle', el: 'tide', kind: 'unit', cost: 4, atk: 2, hp: 8, art: 'turtle', text: 'Guard — a harbour wall with a heartbeat.', fx: { guard: true } },
+  { id: 'moon-whale', name: 'Moon Whale', el: 'tide', kind: 'unit', cost: 7, atk: 6, hp: 10, art: 'whale', text: 'On play: mend your hero for 5.', fx: { healHero: 5 } },
+  { id: 'still-water', name: 'Still Water', el: 'tide', kind: 'spell', cost: 2, art: 'wave', text: 'Mend your hero for 5 and draw a card.', fx: { healHero: 5, draw: 1 } },
+  { id: 'undertow', name: 'Undertow', el: 'tide', kind: 'spell', cost: 3, art: 'swirl', text: 'Deal 2 damage and draw a card.', fx: { bolt: 2, draw: 1 } },
+  { id: 'glass-shield', name: 'Glass Shield', el: 'tide', kind: 'spell', cost: 1, art: 'shield', text: 'Your hero gains 5 shield.', fx: { shield: 5 } },
+
+  { id: 'thorn-sprite', name: 'Thorn Sprite', el: 'thorn', kind: 'unit', cost: 1, atk: 2, hp: 2, art: 'sprite', text: 'Small, bright, and entirely unbothered.', fx: {} },
+  { id: 'briar-hound', name: 'Briar Hound', el: 'thorn', kind: 'unit', cost: 2, atk: 3, hp: 3, art: 'hound', text: 'On play: your hero gains 2 shield.', fx: { shield: 2 } },
+  { id: 'golden-owl', name: 'Golden Owl', el: 'thorn', kind: 'unit', cost: 3, atk: 3, hp: 4, art: 'owl', text: 'On play: light an extra lantern next dawn.', fx: { ramp: 1 } },
+  { id: 'court-gardener', name: 'Court Gardener', el: 'thorn', kind: 'unit', cost: 4, atk: 3, hp: 6, art: 'gardener', text: 'On play: mend your hero for 3.', fx: { healHero: 3 } },
+  { id: 'elder-treant', name: 'Elder Treant', el: 'thorn', kind: 'unit', cost: 6, atk: 5, hp: 11, art: 'treant', text: 'Guard — older than the court, and patient.', fx: { guard: true } },
+  { id: 'bloom-rite', name: 'Bloom Rite', el: 'thorn', kind: 'spell', cost: 3, art: 'bloom', text: 'Give a friendly unit +3/+3.', fx: { buff: 3 } },
+  { id: 'lantern-blessing', name: 'Lantern Blessing', el: 'thorn', kind: 'spell', cost: 4, art: 'lanterns', text: 'All your units gain +2/+2. Draw a card.', fx: { buffAll: 2, draw: 1 } },
+  { id: 'thicket-snare', name: 'Thicket Snare', el: 'thorn', kind: 'spell', cost: 2, art: 'vines', text: 'Deal 2 damage to a unit and gain 3 shield.', fx: { boltUnit: 2, shield: 3 } },
+];
+
+export const cardById = (id) => CARD_POOL.find((c) => c.id === id);
+
+// The deck every duelist starts the campaign with; draft rewards are added to it.
+export const STARTER_DECK = [
+  'cinder-fox', 'cinder-fox', 'koi-squire', 'koi-squire', 'thorn-sprite', 'thorn-sprite',
+  'lantern-moth', 'mist-crane', 'briar-hound', 'spark-rite', 'glass-shield',
+  'ember-dancer', 'tide-oracle', 'golden-owl', 'ash-stag', 'harbour-turtle',
+  'court-gardener', 'still-water', 'undertow', 'thicket-snare',
+  'pyre-serpent', 'elder-treant', 'bloom-rite', 'lantern-blessing',
+];
+
+// Eight rivals of the night court, weakest to the Lantern Sovereign.
+export const RIVALS = [
+  { name: 'Pip the Lamplighter', title: 'Keeper of the First Step', el: 'thorn', hp: 24, skill: 0.25, hue: '#ffc857', symbol: '◆', taunt: 'Mind the steps, duelist. The lanterns bite.' },
+  { name: 'Sister Brine', title: 'Voice of the Harbour Bell', el: 'tide', hp: 26, skill: 0.35, hue: '#2fd4c4', symbol: '●', taunt: 'The tide always collects what it is owed.' },
+  { name: 'Captain Cinder', title: 'Master of the Ember Court', el: 'ember', hp: 28, skill: 0.45, hue: '#ff7a59', symbol: '▲', taunt: 'Play fast. I burn faster.' },
+  { name: 'Mira of the Tide Court', title: 'Reader of Drowned Letters', el: 'tide', hp: 30, skill: 0.55, hue: '#57b8ff', symbol: '●', taunt: 'I have read your hand in the harbour water.' },
+  { name: 'Old Man Briar', title: 'Gardener of the Ninth Hedge', el: 'thorn', hp: 32, skill: 0.62, hue: '#9be15d', symbol: '◆', taunt: 'Everything here grows teeth, eventually.' },
+  { name: 'The Ash Twins', title: 'Two Flames, One Shadow', el: 'ember', hp: 34, skill: 0.7, hue: '#ff5d8f', symbol: '▲', taunt: 'We finish each other\u2019s duels.' },
+  { name: 'Admiral Moonwhale', title: 'Sovereign of the Still Sea', el: 'tide', hp: 36, skill: 0.8, hue: '#8f7bff', symbol: '●', taunt: 'The sea does not hurry. Neither do I.' },
+  { name: 'The Lantern Sovereign', title: 'Ruler of the Nine Lanterns', el: 'ember', hp: 40, skill: 0.92, hue: '#ffd166', symbol: '✦', taunt: 'Nine lanterns burn for me. None for you.' },
+];
+
+export const DIFFICULTIES = {
+  casual: { name: 'Casual', rivalHp: -4, skill: -0.18, score: 1 },
+  court: { name: 'Court', rivalHp: 0, skill: 0, score: 2 },
+  champion: { name: 'Champion', rivalHp: 6, skill: 0.12, score: 3 },
+};
