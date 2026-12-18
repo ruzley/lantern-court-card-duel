@@ -681,3 +681,44 @@ button:focus-visible, .card:focus-visible { outline: 3px solid #ffe3a3; outline-
 .relic-chips { gap: 3px; }
 .rail .hero-chip svg { width: 46px; height: 46px; }
 .rail .log div { padding: 2px 0; }
+
+/* ---------- v5: 48 cards, 4 heroes, 16 relics, Endless Court ---------- */
+/* Duel: hand fully inside the frame — taller hand row, gentler fan, shorter
+   rival card-backs and medallion so nothing clips at either edge. */
+.duel { grid-template-rows: 80px minmax(0, 1fr) 210px; }
+.hand-row { padding: 0 92px 16px; }
+.opp-hand .card-back { width: 54px; height: 74px; }
+.relic-icons { display: flex; flex-wrap: wrap; gap: 4px; }
+.relic-icons i {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-size: 14px; color: #2a1430;
+  background: radial-gradient(circle at 35% 30%, #fff3cf, var(--el) 65%);
+  border: 1.5px solid #fffbe8;
+}
+
+/* Title: four hero cards, counts pill with modes, Campaign/Endless choice. */
+.counts-pill { font-size: 15.5px; letter-spacing: .07em; padding: 6px 16px; }
+.hero-row { grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 12px; }
+.hero-card { padding: 8px 6px 8px; }
+.hero-card b { font-size: 18.5px; }
+.hero-card .hero-power-name { font-size: 13.5px; }
+.hero-card small { font-size: 12px; min-height: 44px; }
+.tagline { margin: 11px 0 11px; }
+.how { margin-bottom: 12px; }
+.mode-row { display: flex; gap: 12px; margin-top: 12px; }
+.mode-row .gold-btn {
+  flex: 1; font-size: 20px; padding: 10px 14px; line-height: 1.15;
+}
+.mode-row .gold-btn small {
+  display: block; font-size: 12.5px; font-weight: normal; color: #6e4510;
+}
+.mode-row .gold-btn.endless {
+  background: linear-gradient(180deg, #7a5cff, #4a2a9e); color: #fff7e0;
+  border-color: #d8ccff;
+  box-shadow: 0 6px 18px rgba(90,60,255,.5), inset 0 1px 0 rgba(255,255,255,.4);
+}
+.mode-row .gold-btn.endless small { color: #d8ccff; }
+#begin-btn { margin-left: 0; }
+.title-foot { margin-top: 11px; }
+.hero-card .hero-chosen { white-space: nowrap; }
+.hero-card small { min-height: 38px; }

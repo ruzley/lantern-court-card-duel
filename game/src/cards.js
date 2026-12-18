@@ -57,6 +57,22 @@ export const CARD_POOL = [
   { id: 'foxglove-witch', name: 'Foxglove Witch', el: 'thorn', kind: 'unit', cost: 3, atk: 3, hp: 3, art: 'witch', text: 'On play: deal 1 to the rival hero, gain 2 shield.', fx: { pingHero: 1, shield: 2 } },
   { id: 'bramble-bear', name: 'Bramble Bear', el: 'thorn', kind: 'unit', cost: 5, atk: 5, hp: 6, art: 'bear', text: 'On play: mend your hero for 2.', fx: { healHero: 2 } },
   { id: 'harvest-moon', name: 'Harvest Moon', el: 'thorn', kind: 'spell', cost: 4, art: 'harvest', text: 'All your units gain +1/+1. Mend 3.', fx: { buffAll: 1, healHero: 3 } },
+
+  // v5 expansion: twelve more cards (48 total), four per element.
+  { id: 'flame-juggler', name: 'Flame Juggler', el: 'ember', kind: 'unit', cost: 2, atk: 2, hp: 2, art: 'juggler', text: 'On play: deal 1 to the rival hero.', fx: { pingHero: 1 } },
+  { id: 'cinder-wolf', name: 'Cinder Wolf', el: 'ember', kind: 'unit', cost: 3, atk: 4, hp: 2, art: 'wolf', text: 'Swift — it hunts by lantern-light.', fx: { swift: true } },
+  { id: 'ember-phoenix', name: 'Ember Phoenix', el: 'ember', kind: 'unit', cost: 7, atk: 7, hp: 7, art: 'phoenix', text: 'Swift. On play: deal 2 to the rival hero.', fx: { swift: true, pingHero: 2 } },
+  { id: 'meteor-rite', name: 'Meteor Rite', el: 'ember', kind: 'spell', cost: 6, art: 'meteor', text: 'Deal 4 damage to all enemy units.', fx: { scorchAll: 4 } },
+
+  { id: 'bubble-sprite', name: 'Bubble Sprite', el: 'tide', kind: 'unit', cost: 1, atk: 1, hp: 2, art: 'bubble', text: 'On play: your hero gains 2 shield.', fx: { shield: 2 } },
+  { id: 'harbour-seal', name: 'Harbour Seal', el: 'tide', kind: 'unit', cost: 3, atk: 3, hp: 4, art: 'seal', text: 'On play: draw a card.', fx: { draw: 1 } },
+  { id: 'deep-leviathan', name: 'Deep Leviathan', el: 'tide', kind: 'unit', cost: 8, atk: 8, hp: 9, art: 'leviathan', text: 'On play: mend your hero for 4.', fx: { healHero: 4 } },
+  { id: 'moonlit-tide', name: 'Moonlit Tide', el: 'tide', kind: 'spell', cost: 3, art: 'moonwave', text: 'Draw 2 cards and gain 3 shield.', fx: { draw: 2, shield: 3 } },
+
+  { id: 'mushroom-sage', name: 'Mushroom Sage', el: 'thorn', kind: 'unit', cost: 2, atk: 1, hp: 4, art: 'mushroom', text: 'On play: light an extra lantern next dawn.', fx: { ramp: 1 } },
+  { id: 'golden-hart', name: 'Golden Hart', el: 'thorn', kind: 'unit', cost: 5, atk: 5, hp: 5, art: 'hart', text: 'On play: mend 2 and gain 3 shield.', fx: { healHero: 2, shield: 3 } },
+  { id: 'ancient-willow', name: 'Ancient Willow', el: 'thorn', kind: 'unit', cost: 6, atk: 4, hp: 9, art: 'willow', text: 'Guard. On play: mend your hero for 3.', fx: { guard: true, healHero: 3 } },
+  { id: 'petal-storm', name: 'Petal Storm', el: 'thorn', kind: 'spell', cost: 3, art: 'petals', text: 'Deal 3 damage to a unit. Draw a card.', fx: { boltUnit: 3, draw: 1 } },
 ];
 
 export const cardById = (id) => CARD_POOL.find((c) => c.id === id);
@@ -90,8 +106,9 @@ export const RIVALS = [
   { name: 'The Lantern Sovereign', title: 'Ruler of the Nine Lanterns', el: 'ember', hp: 40, skill: 0.92, hue: '#ffd166', symbol: '✦', look: 'sovereign', taunt: 'Nine lanterns burn for me. None for you.' },
 ];
 
-// Three playable heroes. Each brings an active hero power (once per turn,
-// paid in lanterns); rivals wield the power of their own element.
+// Four playable heroes. Each brings an active hero power (once per turn,
+// paid in lanterns); rivals wield the power of their own element. Sable, the
+// Lantern Keeper, belongs to no court — her power reads the court itself.
 export const HEROES = [
   {
     id: 'asha', name: 'Asha', title: 'the Ember Duelist', el: 'ember',
@@ -108,11 +125,16 @@ export const HEROES = [
     hue: '#ffc857', symbol: '◆', look: 'hero-thorn',
     power: { kind: 'blessing', name: 'Briar Blessing', icon: '◆', cost: 2, text: 'All your units gain +1/+1.' },
   },
+  {
+    id: 'sable', name: 'Sable', title: 'the Lantern Keeper', el: 'thorn',
+    hue: '#ffd166', symbol: '✦', look: 'hero-lantern', tag: '✦ LANTERN',
+    power: { kind: 'draw', name: 'Lantern Reading', icon: '✦', cost: 2, text: 'Draw 2 cards.' },
+  },
 ];
 export const heroById = (id) => HEROES.find((h) => h.id === id) || HEROES[0];
 export const heroForElement = (el) => HEROES.find((h) => h.el === el) || HEROES[0];
 
-// Twelve relics: passive artefacts drafted after each victory (1 of 3) and
+// Sixteen relics: passive artefacts drafted after each victory (1 of 3) and
 // carried through the whole campaign. fx keys are interpreted by engine.js.
 // Rivals from step 4 upward carry one too (see RIVAL_RELICS).
 export const RELICS = [
@@ -128,6 +150,10 @@ export const RELICS = [
   { id: 'ember-blade', name: 'Ember Blade', icon: '⚔', el: 'ember', text: 'Units you place gain +1 attack.' },
   { id: 'moon-mirror', name: 'Moon Mirror', icon: '☾', el: 'tide', text: 'Your hero power costs 1 less lantern.' },
   { id: 'dragon-hoard', name: 'Dragon Hoard', icon: '♦', el: 'ember', text: 'Gain 3 shield at every dawn.' },
+  { id: 'storm-compass', name: 'Storm Compass', icon: '➤', el: 'tide', text: 'Your hero power also draws a card.' },
+  { id: 'iron-lantern', name: 'Iron Lantern', icon: '♜', el: 'ember', text: 'Start each duel with +2 health and 4 shield.' },
+  { id: 'seed-pouch', name: 'Seed Pouch', icon: '✿', el: 'thorn', text: 'Units costing 2 or less gain +1/+1 when placed.' },
+  { id: 'echo-bell', name: 'Echo Bell', icon: '♫', el: 'thorn', text: 'Harmony chains of 3+ mend your hero for 1.' },
 ];
 export const relicById = (id) => RELICS.find((r) => r.id === id);
 

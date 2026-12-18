@@ -53,7 +53,7 @@ function heroChip(side, rival, isRival) {
   const pct = Math.max(0, Math.min(100, (side.hp / side.maxHp) * 100));
   const hero = side.hero;
   const medallion = isRival
-    ? heroMedallion(rival, 82)
+    ? heroMedallion(rival, 72)
     : heroMedallion({ look: hero.look, hue: hero.hue }, 66);
   const name = isRival ? side.name : hero.name;
   const sub = isRival ? rival.title : `${hero.title} · you`;
@@ -90,12 +90,18 @@ function heroPowerHtml(state) {
 
 // Relics carried into this duel, always on show in the left rail.
 function relicShelfHtml(side) {
-  const chips = side.relics.length
-    ? side.relics.map((id) => {
+  // A deep collection collapses to icon medallions so the rail never overflows.
+  const chips = side.relics.length > 6
+    ? `<span class="relic-icons">${side.relics.map((id) => {
       const r = relicById(id);
-      return `<span class="relic-chip" style="${elVars(r.el)}" title="${esc(r.name)} — ${esc(r.text)}"><i>${r.icon}</i>${esc(r.name)}</span>`;
-    }).join('')
-    : '<span class="relic-empty">Win a duel to draft your first relic.</span>';
+      return `<i style="${elVars(r.el)}" title="${esc(r.name)} — ${esc(r.text)}">${r.icon}</i>`;
+    }).join('')}</span>`
+    : side.relics.length
+      ? side.relics.map((id) => {
+        const r = relicById(id);
+        return `<span class="relic-chip" style="${elVars(r.el)}" title="${esc(r.name)} — ${esc(r.text)}"><i>${r.icon}</i>${esc(r.name)}</span>`;
+      }).join('')
+      : '<span class="relic-empty">Win a duel to draft your first relic.</span>';
   return `<div class="relic-shelf"><h3>✦ Relics · ${side.relics.length}/${RELICS.length}</h3>
     <div class="relic-chips">${chips}</div></div>`;
 }
@@ -195,8 +201,8 @@ export function duelHtml(state, ui) {
   const hand = p.hand.map((id, i) => {
     const card = cardById(id);
     const affordable = card.cost <= p.lanterns && state.turn === 'player';
-    const tilt = (i - (p.hand.length - 1) / 2) * 1.7;
-    const drop = Math.abs(i - (p.hand.length - 1) / 2) * 3;
+    const tilt = (i - (p.hand.length - 1) / 2) * 1.3;
+    const drop = Math.abs(i - (p.hand.length - 1) / 2) * 2;
     return cardHtml(id, {
       seed: i + 3,
       keyHint: i + 1,
@@ -215,7 +221,9 @@ export function duelHtml(state, ui) {
       ${heroChip(r, rival, true)}
       <div class="opp-hand" aria-label="Rival hand, ${r.hand.length} cards">${oppBacks}</div>
       <div class="top-actions">
-        <div class="round-chip panel">Round ${state.round} · Duel ${state.rivalIndex + 1} of 8</div>
+        <div class="round-chip panel">${state.mode === 'endless'
+          ? `∞ ENDLESS COURT · Streak ${state.streak} · Round ${state.round}`
+          : `Round ${state.round} · Duel ${state.rivalIndex + 1} of 8`}</div>
         <div class="top-btn-row">
           <button class="ghost-btn" data-action="mute">${ui.muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
           <button class="ghost-btn" data-action="concede">Concede</button>
@@ -285,11 +293,11 @@ export function titleHtml(campaign, ui) {
     const chosen = campaign.heroId === hero.id;
     return `<button type="button" class="hero-card ${chosen ? 'chosen' : ''}" style="${elVars(hero.el)}"
         data-hero="${hero.id}" aria-label="Play as ${esc(hero.name)}, ${esc(hero.title)}">
-      ${heroMedallion({ look: hero.look, hue: hero.hue }, 62)}
+      ${heroMedallion({ look: hero.look, hue: hero.hue }, 52)}
       <b>${esc(hero.name)}</b>
-      <span class="hero-el">${ELEMENTS[hero.el].glyph} ${ELEMENTS[hero.el].name}</span>
-      <span class="hero-power-name">⚡ ${esc(hero.power.name)} · ${hero.power.cost} lanterns</span>
-      <small>${esc(hero.power.text)}</small>
+      <span class="hero-el">${hero.tag || `${ELEMENTS[hero.el].glyph} ${ELEMENTS[hero.el].name}`}</span>
+      <span class="hero-power-name">⚡ ${esc(hero.power.name)}</span>
+      <small>${hero.power.cost} lanterns · ${esc(hero.power.text)}</small>
       ${chosen ? '<span class="hero-chosen">✓ YOUR HERO</span>' : ''}
     </button>`;
   }).join('');
@@ -301,7 +309,7 @@ export function titleHtml(campaign, ui) {
   <div class="screen title-screen">
     <div>
       <h1 class="game-title">LANTERN COURT<span class="thin">DUEL OF THE NINE LANTERNS</span></h1>
-      <div class="counts-pill">36 CARDS &nbsp;·&nbsp; 3 HEROES &nbsp;·&nbsp; 12 RELICS &nbsp;·&nbsp; 8 RIVALS</div>
+      <div class="counts-pill">48 CARDS &nbsp;·&nbsp; 4 HEROES &nbsp;·&nbsp; 16 RELICS &nbsp;·&nbsp; 8 RIVALS &nbsp;·&nbsp; 2 MODES</div>
       <p class="tagline">Eight rivals hold the night court. Chain Harmony, fuse allies into
         evolved units, unleash your hero power, and draft relics as you climb.</p>
       <div class="hero-label">✦ CHOOSE YOUR HERO ✦</div>
@@ -311,9 +319,12 @@ export function titleHtml(campaign, ui) {
         <div>⚠ <b>Rival Intent</b> — every rival move (and hero power) is telegraphed. Foil it.</div>
         <div>✦ <b>Relic draft</b> — win a duel, draft 1 of 3 relics <i>and</i> 1 of 3 cards. Relics stay all campaign.</div>
       </div>
-      <div class="diff-row"><span style="letter-spacing:.14em;color:#ffc857">DIFFICULTY</span>${diffs}
-        <button id="begin-btn" class="gold-btn" data-action="begin">🏮 Begin</button></div>
-      <div class="title-foot">Deck: ${campaign.deck.length} cards · Lanterns lit: ${campaign.cleared} of 8 · Score: ${campaign.score}<br>
+      <div class="diff-row"><span style="letter-spacing:.14em;color:#ffc857">DIFFICULTY</span>${diffs}</div>
+      <div class="mode-row">
+        <button id="begin-btn" class="gold-btn" data-action="begin">🏮 Campaign<small>climb the eight steps</small></button>
+        <button id="endless-btn" class="gold-btn endless" data-action="endless">∞ Endless Court<small>survival streak${campaign.endlessBest ? ` · best ${campaign.endlessBest}` : ''} — rivals grow stronger</small></button>
+      </div>
+      <div class="title-foot">Deck: ${campaign.deck.length} cards · Lanterns lit: ${campaign.cleared} of 8 · Score: ${campaign.score} · ∞ Best streak: ${campaign.endlessBest || 0}<br>
         ✦ Relics ${(campaign.relics || []).length}/${RELICS.length}${carried ? `: ${carried}` : ' — win a duel to draft your first'}<br>
         Mouse + keys 1–8, H hero power, Enter end turn. Works fully offline.</div>
     </div>
@@ -351,21 +362,25 @@ export function victoryHtml(state, draftIds, campaign, relicDraftIds = [], picks
         ${picks.relic === i ? '<span class="pick-tag">✓ DRAFTED</span>' : ''}
       </button>`;
     }).join('')
-    : '<div class="relic-complete">✦ Relic collection complete — all 12 carried! ✦</div>';
+    : `<div class="relic-complete">✦ Relic collection complete — all ${RELICS.length} carried! ✦</div>`;
   return `${courtBackdrop()}${lanternFlourishHtml()}
   <div class="screen end-screen victory-screen">
     <div class="end-word">VICTORY</div>
     <div class="end-portrait victory-portrait">${heroMedallion(rival, 84)}
       <span class="bowed">✓ ${esc(rival.name)} bows to you</span>
       <span class="stars">${starRow}</span></div>
-    <p class="end-sub">${finalWin
-      ? 'The Lantern Sovereign bows. All nine lanterns burn for you — the night court is yours.'
-      : `${esc(rival.name)} bows and lights your lantern. “${esc(rival.taunt)}” — not tonight.`}</p>
+    <p class="end-sub">${state.mode === 'endless'
+      ? `∞ Endless Court — streak <b>${state.streak + 1}</b>! Draft, then face a stronger rival.`
+      : finalWin
+        ? 'The Lantern Sovereign bows. All nine lanterns burn for you — the night court is yours.'
+        : `${esc(rival.name)} bows and lights your lantern. “${esc(rival.taunt)}” — not tonight.`}</p>
     <div class="end-stats">
       <div class="panel"><b>${state.score}</b>duel score</div>
       <div class="panel"><b>♥ ${Math.max(0, state.player.hp)}</b>health kept</div>
       <div class="panel"><b>×${state.harmony.best}</b>best Harmony</div>
-      <div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>
+      ${state.mode === 'endless'
+        ? `<div class="panel"><b>∞ ${state.streak + 1}</b>win streak</div>`
+        : `<div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>`}
       <div class="panel"><b>✦ ${(campaign.relics || []).length}/${RELICS.length}</b>relics carried</div>
     </div>
     <div class="draft-title">✦ DRAFT 1 OF 3 RELICS — YOURS FOR THE WHOLE CAMPAIGN ✦</div>
@@ -390,12 +405,16 @@ export function defeatHtml(state, campaign) {
     <div class="end-word defeat">DEFEAT</div>
     <div class="end-portrait">${heroMedallion(rival, 116)}<span class="bowed dark">${esc(rival.name)} still holds the court</span></div>
     <p class="end-sub">${esc(rival.name)} extinguishes your last lantern.
-      “${esc(rival.taunt)}”<br>The court keeps your deck — climb again, duelist.</p>
+      “${esc(rival.taunt)}”<br>${state.mode === 'endless'
+        ? `∞ Your Endless Court run ends at streak <b>${state.streak}</b> (best ${campaign.endlessBest || 0}). The court keeps your deck and relics.`
+        : 'The court keeps your deck — climb again, duelist.'}</p>
     <div class="end-stats">
       <div class="panel"><b>${state.round}</b>rounds endured</div>
       <div class="panel"><b>×${state.harmony.best}</b>best Harmony</div>
       <div class="panel"><b>${crownCount(state, 'player')} ♛</b>crowns held</div>
-      <div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>
+      ${state.mode === 'endless'
+        ? `<div class="panel"><b>∞ ${state.streak}</b>final streak</div>`
+        : `<div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>`}
       <div class="panel"><b>✦ ${(campaign.relics || []).length}/${RELICS.length}</b>relics kept</div>
     </div>
     <div class="panel" style="padding:16px 26px;max-width:760px;font-size:16.5px;line-height:1.5">
@@ -405,7 +424,7 @@ export function defeatHtml(state, campaign) {
       hold, and let your drafted <b>relics</b> carry the climb.
     </div>
     <div class="end-actions">
-      <button class="gold-btn" data-action="retry">🏮 Duel Again</button>
+      <button class="gold-btn" data-action="retry">${state.mode === 'endless' ? '∞ New Endless Run' : '🏮 Duel Again'}</button>
       <button class="ghost-btn" data-action="to-title">Return to the Court Steps</button>
     </div>
   </div>`;

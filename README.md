@@ -8,10 +8,11 @@ An original, fully offline card-duelling game for the desktop browser, built for
 [make.fun "Make the best card game" bounty](https://make.fun/bounty/best-card-game-20261218-0000)
 ([competition page](https://make.fun/c/best-card-game-20261218-0000)).
 
-**36 cards · 3 heroes · 12 relics · 8 rivals.** Eight rivals hold the steps of a night court
-strung with paper lanterns. Choose your hero — Asha the Ember Duelist, Corin of the Tide
-Court, or Wren the Thorn Warden — and climb from Pip the Lamplighter to the Lantern
-Sovereign, drafting relics and cards after every victory.
+**48 cards · 4 heroes · 16 relics · 8 rivals · 2 modes.** Eight rivals hold the steps of a
+night court strung with paper lanterns. Choose your hero — Asha the Ember Duelist, Corin of
+the Tide Court, Wren the Thorn Warden, or Sable the Lantern Keeper — and climb from Pip the
+Lamplighter to the Lantern Sovereign, drafting relics and cards after every victory. Or enter
+the **Endless Court**: survival streaks against ever-stronger rivals.
 
 ## How to play
 
@@ -37,20 +38,25 @@ Sovereign, drafting relics and cards after every victory.
   dawn and the court rewards you: draw a card and mend 2.
 - **Court boons.** Ember units strike for +1 in the Ember Court, Tide units mend in the Tide
   Court, Thorn units gain +2 health in the Thorn Court.
-- **Hero powers ⚡.** Each of the 3 heroes brings an active power, once per turn for
-  2 lanterns: **Ember Spark** (deal 2 to the rival hero), **Tide Mend** (mend 3), or
-  **Briar Blessing** (all your units +1/+1). Rivals wield their element's power too —
-  and the Rival Intent banner warns you when it is ready.
-- **Relics ✦.** Twelve passive artefacts — Ember Heart (+6 health), Phoenix Feather
+- **Hero powers ⚡.** Each of the 4 heroes brings an active power, once per turn for
+  2 lanterns: **Ember Spark** (deal 2 to the rival hero), **Tide Mend** (mend 3),
+  **Briar Blessing** (all your units +1/+1), or Sable's **Lantern Reading** (draw 2 cards).
+  Rivals wield their element's power too — and the Rival Intent banner warns you when
+  it is ready.
+- **Relics ✦.** Sixteen passive artefacts — Ember Heart (+6 health), Phoenix Feather
   (fusions +1/+1), Harmony Bell (stronger chains), Moon Mirror (cheaper hero power),
-  Dragon Hoard (shield every dawn) and more. Win a duel and draft **1 of 3 relics**
+  Dragon Hoard (shield every dawn), Storm Compass (hero power draws a card), Echo Bell
+  (Harmony ×3 mends), Seed Pouch (cheap units +1/+1), Iron Lantern and more. Win a duel and draft **1 of 3 relics**
   (yours for the whole campaign) **and 1 of 3 cards**. Rivals from step 4 carry a
   relic of their own, shown beside their portrait.
-- **36-card pool.** Twelve new cards joined in v4 — Kiln Golem, Storm Ray, Coral Knight,
-  Acorn Knight, Foxglove Witch, Harvest Moon and friends — each with its own procedural
-  illustration, all reachable through the draft and rival decks.
+- **48-card pool.** Sixteen cards per element, each with its own procedural illustration,
+  all reachable through the draft and rival decks — from Bubble Sprite and Mushroom Sage
+  to the Ember Phoenix, Deep Leviathan, Ancient Willow and Meteor Rite.
 - **Campaign + draft.** Beat a rival, earn stars and score, then draft your relic and
   card for the duels ahead. Lose, and the court keeps your deck and relics — climb again.
+- **∞ Endless Court.** A survival mode: rivals cycle the eight steps, each streak step
+  adding +2 rival health and sharper AI. Draft after every win, climb until you fall,
+  and chase your saved best streak.
 - **Difficulty:** Casual, Court or Champion changes rival health and AI sharpness.
 
 ## Controls
@@ -75,25 +81,26 @@ The game is plain static files under `game/` — no build step, no network reque
 assets. Every card illustration is a procedural inline SVG; fonts are system fonts.
 
 Screenshot states used for `screenshots/`: `?shot=duel`, `?shot=title`, `?shot=victory`,
-`?shot=defeat`. An engine self-test (60 assertions: opening hands, Harmony chains, Lantern Fusion
+`?shot=defeat`. An engine self-test (77 assertions: opening hands, Harmony chains, Lantern Fusion
 same/different element, fusion stat math, keyword inheritance, AI fusion, Guard
 redirection, crowns, telegraphed rival intent executed/foiled, AI turns, win/lose, draft,
-all 3 hero powers, rival hero-power AI, every relic effect, relic draft rules, the
-36-card pool) runs at `?test=1`.
+all 4 hero powers, rival hero-power AI, every relic effect, relic draft rules, the
+48-card pool, Endless Court scaling, v4 save migration) runs at `?test=1`.
 
 ## Source layout
 
-- `game/src/cards.js` — the 36-card pool, three elements, three courts, three heroes
-  with active powers, twelve relics, eight rivals.
+- `game/src/cards.js` — the 48-card pool, three elements, three courts, four heroes
+  with active powers, sixteen relics, eight rivals.
 - `game/src/engine.js` — duel rules: turns, lantern energy, Harmony, Lantern Fusion
   (`fusionPreview` / `fuseUnits`), hero powers (`useHeroPower`), relic effects, crowns,
-  combat, rival AI + telegraphed intent.
-- `game/src/render.js` — title/hero choice/campaign, duel table with hero-power button
-  and relic shelf, victory relic+card draft and defeat screens.
+  combat, rival AI + telegraphed intent, Endless Court scaling (`endlessScaling`).
+- `game/src/render.js` — title/hero choice/campaign + Endless Court mode, duel table with
+  hero-power button and relic shelf, victory relic+card draft and defeat screens.
 - `game/src/art.js` — procedural SVG creature art (one readable face per card), distinct
-  portraits for the eight rivals and three heroes, hero medallions, the night-court backdrop.
+  portraits for the eight rivals and four heroes, hero medallions, the night-court backdrop.
 - `game/src/audio.js` — WebAudio synth sound effects.
-- `game/src/main.js` — controller, campaign progress, input, screenshot and self-test states.
+- `game/src/main.js` — controller, campaign + Endless Court progress (with save migration),
+  input, screenshot and self-test states.
 - `main.ts` — hands the entry in: copies `game/` + `screenshots/` to `/output` and writes
   `dossier.json` with the vendored `vendor/makefun-game.ts`.
 

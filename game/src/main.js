@@ -5,8 +5,8 @@
 import { CARD_POOL, HEROES, RELICS, RIVALS, STARTER_DECK, cardById, relicById } from './cards.js';
 import {
   beginTurn, canPlay, canUseHeroPower, computeIntent, crownCount, draftChoices, endTurn,
-  fusionPreview, hasRelic, heroPowerCost, intentFoiled, logLine, newDuel, playCard,
-  relicDraftChoices, rivalTakeTurn, unitStrike, updateCrowns, useHeroPower,
+  endlessScaling, fusionPreview, hasRelic, heroPowerCost, intentFoiled, logLine, newDuel,
+  playCard, relicDraftChoices, rivalTakeTurn, unitStrike, updateCrowns, useHeroPower,
 } from './engine.js';
 import { defeatHtml, duelHtml, titleHtml, victoryHtml } from './render.js';
 import { isMuted, setMuted, sfx } from './audio.js';
@@ -22,21 +22,25 @@ addEventListener('resize', fitStage);
 fitStage();
 
 // ---------- campaign ----------
+// Pure save migration: a v4 save (no endlessBest, 36-card pool, 12 relics)
+// loads cleanly into v5; unknown ids are dropped, never crash the court.
+function migrateCampaign(saved) {
+  const deck = Array.isArray(saved?.deck) ? saved.deck.filter((id) => cardById(id)) : [];
+  return {
+    cleared: Math.min(8, Math.max(0, saved?.cleared || 0)),
+    deck: deck.length >= 12 ? deck : [...STARTER_DECK],
+    score: saved?.score || 0,
+    heroId: HEROES.some((h) => h.id === saved?.heroId) ? saved.heroId : 'asha',
+    relics: Array.isArray(saved?.relics) ? saved.relics.filter((id) => relicById(id)) : [],
+    endlessBest: Math.max(0, saved?.endlessBest || 0),
+  };
+}
 function loadCampaign() {
   try {
     const raw = localStorage.getItem('lantern-court-campaign');
-    if (raw) {
-      const saved = JSON.parse(raw);
-      if (Array.isArray(saved.deck) && saved.deck.length >= 12) {
-        return {
-          cleared: saved.cleared || 0, deck: saved.deck, score: saved.score || 0,
-          heroId: HEROES.some((h) => h.id === saved.heroId) ? saved.heroId : 'asha',
-          relics: Array.isArray(saved.relics) ? saved.relics.filter((id) => relicById(id)) : [],
-        };
-      }
-    }
+    if (raw) return migrateCampaign(JSON.parse(raw));
   } catch { /* storage unavailable: play session-only */ }
-  return { cleared: 0, deck: [...STARTER_DECK], score: 0, heroId: 'asha', relics: [] };
+  return migrateCampaign(null);
 }
 const campaign = loadCampaign();
 function saveCampaign() {
@@ -69,21 +73,41 @@ function render() {
   }
 }
 
+function enterDuel(banner) {
+  ui.selected = null;
+  ui.targetLanes = [];
+  ui.banner = banner;
+  ui.hint = defaultHint();
+  screen = 'duel';
+  render();
+  setTimeout(() => { ui.banner = null; if (screen === 'duel') render(); }, 1600);
+}
+
 function startDuel(rivalIndex) {
   state = newDuel({
-    rivalIndex, difficulty,
+    rivalIndex, difficulty, mode: 'campaign',
     playerDeck: campaign.deck,
     heroId: campaign.heroId,
     playerRelics: campaign.relics,
     seed: (Date.now() % 100000) + rivalIndex * 131,
   });
-  ui.selected = null;
-  ui.targetLanes = [];
-  ui.banner = `DUEL ${rivalIndex + 1} — ${RIVALS[rivalIndex].name.toUpperCase()}`;
-  ui.hint = defaultHint();
-  screen = 'duel';
-  render();
-  setTimeout(() => { ui.banner = null; if (screen === 'duel') render(); }, 1600);
+  enterDuel(`DUEL ${rivalIndex + 1} — ${RIVALS[rivalIndex].name.toUpperCase()}`);
+}
+
+// Endless Court: streak survival. Rivals cycle the eight steps, each streak
+// step +2 rival health and +0.03 AI skill; draft after every win and climb
+// until the lanterns go out. Best streak is saved with the campaign.
+function startEndless(streak) {
+  const scale = endlessScaling(streak);
+  state = newDuel({
+    rivalIndex: scale.rivalIndex, difficulty, mode: 'endless', streak,
+    rivalHpBonus: scale.hpBonus, skillBonus: scale.skillBonus,
+    playerDeck: campaign.deck,
+    heroId: campaign.heroId,
+    playerRelics: campaign.relics,
+    seed: (Date.now() % 100000) + streak * 977,
+  });
+  enterDuel(`∞ ENDLESS — STREAK ${streak} · ${RIVALS[scale.rivalIndex].name.toUpperCase()}`);
 }
 
 function afterAction() {
@@ -94,11 +118,19 @@ function afterAction() {
     relicDraftIds = relicDraftChoices(state, campaign.relics);
     victoryPicks = { relic: null, card: null };
     campaign.score += state.score;
-    if (state.rivalIndex >= campaign.cleared) campaign.cleared = Math.min(8, state.rivalIndex + 1);
+    if (state.mode === 'endless') {
+      campaign.endlessBest = Math.max(campaign.endlessBest || 0, state.streak + 1);
+    } else if (state.rivalIndex >= campaign.cleared) {
+      campaign.cleared = Math.min(8, state.rivalIndex + 1);
+    }
     saveCampaign();
     sfx.win();
     screen = 'victory';
   } else if (state.phase === 'lost') {
+    if (state.mode === 'endless') {
+      campaign.endlessBest = Math.max(campaign.endlessBest || 0, state.streak);
+      saveCampaign();
+    }
     sfx.lose();
     screen = 'defeat';
   } else {
@@ -193,7 +225,8 @@ function doEndTurn() {
   setTimeout(() => {
     ui.banner = null;
     const skill = Math.min(0.97, Math.max(0.05,
-      RIVALS[state.rivalIndex].skill + { casual: -0.18, court: 0, champion: 0.12 }[difficulty]));
+      RIVALS[state.rivalIndex].skill + (state.skillBonus || 0)
+      + { casual: -0.18, court: 0, champion: 0.12 }[difficulty]));
     state.lastFusion = null;
     rivalTakeTurn(state, skill);
     if (state.lastFusion?.who === 'rival' && state.phase === 'play') {
@@ -207,15 +240,16 @@ function doEndTurn() {
   }, 750);
 }
 
-// Victory draft: one relic AND one card; both picks land, then back to title.
+// Victory draft: one relic AND one card; both picks land, then back to the
+// title — or, in Endless Court, straight into the next, stronger rival.
 function finishVictoryDraft() {
   const needRelic = relicDraftIds.length > 0 && victoryPicks.relic == null;
   if (needRelic || victoryPicks.card == null) { render(); return; }
   if (victoryPicks.relic != null) campaign.relics.push(relicDraftIds[victoryPicks.relic]);
   campaign.deck.push(draftIds[victoryPicks.card]);
   saveCampaign();
-  screen = 'title';
-  render();
+  if (state.mode === 'endless') startEndless(state.streak + 1);
+  else { screen = 'title'; render(); }
 }
 
 stage.addEventListener('click', (event) => {
@@ -223,7 +257,11 @@ stage.addEventListener('click', (event) => {
   if (!el) return;
   const action = el.dataset.action;
   if (action === 'begin') startDuel(Math.min(campaign.cleared, 7));
-  else if (action === 'retry') startDuel(state.rivalIndex);
+  else if (action === 'endless') startEndless(0);
+  else if (action === 'retry') {
+    if (state.mode === 'endless') startEndless(0);
+    else startDuel(state.rivalIndex);
+  }
   else if (action === 'to-title') { screen = 'title'; render(); }
   else if (action === 'mute') { setMuted(!isMuted()); ui.muted = isMuted(); render(); }
   else if (action === 'end-turn') doEndTurn();
@@ -235,7 +273,9 @@ stage.addEventListener('click', (event) => {
         ? `<b>${power.name}</b> is spent — it relights at dawn.`
         : power.kind === 'blessing' && !state.player.board.some(Boolean)
           ? `<b>${power.name}</b> needs a unit on the court to bless.`
-          : `<b>${power.name}</b> needs ${heroPowerCost(state.player)} lanterns — you have ${state.player.lanterns} lit.`;
+          : power.kind === 'draw' && state.player.hand.length >= 8
+            ? `<b>${power.name}</b> — your hand is full (8 cards). Play one first.`
+            : `<b>${power.name}</b> needs ${heroPowerCost(state.player)} lanterns — you have ${state.player.lanterns} lit.`;
       sfx.hurt();
       render();
     }
@@ -293,14 +333,14 @@ function unitAt(id, atk, hp, ready, guard = false) {
 }
 
 function shotDuel() {
-  // Asha (Ember Spark ready) carrying three drafted relics vs Mira + Tide Pearl.
+  // Sable (Lantern Reading ready) carrying three drafted relics vs Mira + Tide Pearl.
   state = newDuel({
-    rivalIndex: 3, difficulty: 'court', seed: 42, heroId: 'asha',
+    rivalIndex: 3, difficulty: 'court', seed: 42, heroId: 'sable',
     playerRelics: ['ember-heart', 'phoenix-feather', 'harmony-bell'],
   });
   state.round = 6;
   state.player.hp = 29; state.player.shield = 3; // 29/36: Ember Heart at work
-  state.player.lanterns = 5; state.player.maxLanterns = 7;
+  state.player.lanterns = 7; state.player.maxLanterns = 7;
   state.rival.hp = 19;
   // A real Lantern Fusion on the board: Pyre Serpent 7/6 ✦ Cinder Fox 2/1
   // (Swift) -> Phoenix Herald 8/7, ready to strike this very turn.
@@ -313,14 +353,14 @@ function shotDuel() {
   };
   state.player.board = [phoenix, unitAt('harbour-turtle', 2, 8, false, true), unitAt('golden-owl', 3, 4, false)];
   state.rival.board = [unitAt('ash-stag', 4, 5, false, true), unitAt('tide-oracle', 2, 4, false), unitAt('briar-hound', 3, 3, false)];
-  state.player.hand = ['spark-rite', 'storm-ray', 'thorn-sprite', 'kiln-golem', 'harvest-moon'];
+  state.player.hand = ['meteor-rite', 'harbour-seal', 'thorn-sprite', 'ember-phoenix', 'petal-storm'];
   state.rival.hand = ['koi-squire', 'mist-crane', 'glass-shield', 'undertow'];
   state.player.deck = state.player.deck.slice(0, 11);
   state.harmony = { chain: 3, lastEl: 'ember', best: 3 };
   state.fusionCount.player = 1;
   state.log = [
     'FUSION! Pyre Serpent ✦ Cinder Fox → Phoenix Herald 8/7!',
-    'Harmony ×3 — Ember Spark is ready (⚡).',
+    'Harmony ×3 — Lantern Reading is ready (⚡).',
   ];
   updateCrowns(state);
   state.intent = computeIntent(state); // Ash Stag telegraphs its strike back
@@ -336,8 +376,9 @@ function shotTitle() {
   campaign.cleared = 3;
   campaign.deck = [...STARTER_DECK, 'moon-whale', 'festival-fire', 'nine-lantern-dragon'];
   campaign.score = 1240;
-  campaign.heroId = 'asha';
+  campaign.heroId = 'sable';
   campaign.relics = ['ember-heart', 'phoenix-feather', 'harmony-bell'];
+  campaign.endlessBest = 5;
   screen = 'title';
   render();
 }
@@ -354,9 +395,9 @@ function shotVictory() {
   campaign.cleared = 8;
   campaign.heroId = 'asha';
   campaign.relics = ['ember-heart', 'phoenix-feather', 'harmony-bell', 'glass-aegis', 'lantern-oil', 'thorn-crown', 'tide-pearl'];
-  relicDraftIds = ['dragon-hoard', 'moon-mirror', 'ember-blade'];
+  relicDraftIds = ['storm-compass', 'echo-bell', 'iron-lantern'];
   victoryPicks = { relic: 0, card: null };
-  draftIds = ['nine-lantern-dragon', 'kiln-golem', 'storm-ray'];
+  draftIds = ['ember-phoenix', 'deep-leviathan', 'ancient-willow'];
   screen = 'victory';
   render();
 }
@@ -531,13 +572,13 @@ function runSelfTest() {
   check('rival AI fuses a same-element pair',
     ai.rival.board[0]?.fused === true && ai.fusionCount.rival === 1);
 
-  // ---- v4: 36 cards, 3 heroes, 12 relics ----
-  check('card pool expanded to 36', CARD_POOL.length === 36
-    && new Set(CARD_POOL.map((c) => c.id)).size === 36);
-  check('3 heroes with distinct powers', HEROES.length === 3
-    && new Set(HEROES.map((h) => h.power.kind)).size === 3);
-  check('12 relics defined', RELICS.length === 12
-    && new Set(RELICS.map((r) => r.id)).size === 12);
+  // ---- v4: heroes, hero powers, relics (counts updated for v5) ----
+  check('card pool expanded to 48', CARD_POOL.length === 48
+    && new Set(CARD_POOL.map((c) => c.id)).size === 48);
+  check('4 heroes with distinct powers', HEROES.length === 4
+    && new Set(HEROES.map((h) => h.power.kind)).size === 4);
+  check('16 relics defined', RELICS.length === 16
+    && new Set(RELICS.map((r) => r.id)).size === 16);
   // Hero powers: spark / mend / blessing, cost, once per turn
   const hp1 = newDuel({ rivalIndex: 0, seed: 61, heroId: 'asha' });
   hp1.player.lanterns = 5;
@@ -620,7 +661,7 @@ function runSelfTest() {
   check('relic draft offers 3 distinct unowned relics',
     picks1.length === 3 && new Set(picks1).size === 3
     && !picks1.includes('ember-heart') && !picks1.includes('tide-pearl'));
-  check('relic draft is empty when all 12 are owned',
+  check('relic draft is empty when all 16 are owned',
     relicDraftChoices(rd, RELICS.map((r) => r.id)).length === 0);
   // New cards are playable in the engine
   const nc = newDuel({ rivalIndex: 0, seed: 72 });
@@ -633,6 +674,102 @@ function runSelfTest() {
   check('new cards play: Kiln Golem Guard, Storm Ray Swift, Harvest Moon buffs',
     nc.player.board[0].guard && nc.player.board[0].atk === 6
     && nc.player.board[1].swift && nc.player.board[1].atk === 5);
+
+  // ---- v5: 48 cards, Sable, 16 relics, Endless Court ----
+  check('48-card pool: 16 per element, all with art keys',
+    ['ember', 'tide', 'thorn'].every((el) => CARD_POOL.filter((c) => c.el === el).length === 16)
+    && CARD_POOL.every((c) => c.art && c.text));
+  // Sable: Lantern Reading draws 2 for 2 lanterns, once per turn
+  const sb = newDuel({ rivalIndex: 0, seed: 81, heroId: 'sable' });
+  sb.player.lanterns = 5;
+  const sbHand0 = sb.player.hand.length;
+  check('Lantern Reading draws 2 for 2 lanterns',
+    useHeroPower(sb, 'player').ok && sb.player.hand.length === sbHand0 + 2
+    && sb.player.lanterns === 3);
+  check('Lantern Reading is once per turn', !useHeroPower(sb, 'player').ok);
+  const sb2 = newDuel({ rivalIndex: 0, seed: 82, heroId: 'sable' });
+  sb2.player.lanterns = 9;
+  sb2.player.hand = Array(8).fill('cinder-fox');
+  check('Lantern Reading refused with a full hand', !canUseHeroPower(sb2, 'player'));
+  check('rivals still wield their element power (not Sable)',
+    newDuel({ rivalIndex: 2, seed: 83 }).rival.hero.power.kind === 'spark'
+    && newDuel({ rivalIndex: 4, seed: 83 }).rival.hero.power.kind === 'blessing');
+  // New relics
+  const sc = newDuel({ rivalIndex: 0, seed: 84, heroId: 'asha', playerRelics: ['storm-compass'] });
+  sc.player.lanterns = 5;
+  const scHand0 = sc.player.hand.length;
+  check('Storm Compass: hero power also draws a card',
+    useHeroPower(sc, 'player').ok && sc.player.hand.length === scHand0 + 1);
+  const il = newDuel({ rivalIndex: 0, seed: 85, playerRelics: ['iron-lantern'] });
+  check('Iron Lantern: +2 health and 4 shield at duel start',
+    il.player.hp === 32 && il.player.maxHp === 32 && il.player.shield === 4);
+  const sp = newDuel({ rivalIndex: 0, seed: 86, playerRelics: ['seed-pouch'] });
+  sp.player.lanterns = 9; sp.player.maxLanterns = 9;
+  sp.player.hand = ['cinder-fox', 'ash-stag'];
+  playCard(sp, 'player', 0, { lane: 0 }); // cost 1: seed bonus
+  playCard(sp, 'player', 0, { lane: 1 }); // cost 4: no bonus (Harmony x2, no dancer)
+  check('Seed Pouch: cheap unit +1/+1, expensive unit unchanged',
+    sp.player.board[0].atk === 3 && sp.player.board[0].hp === 2
+    && sp.player.board[1].atk === 4 && sp.player.board[1].hp === 5);
+  const eb = newDuel({ rivalIndex: 0, seed: 87, playerRelics: ['echo-bell'] });
+  eb.player.lanterns = 9; eb.player.maxLanterns = 9; eb.player.hp = 20;
+  eb.player.hand = ['cinder-fox', 'lantern-moth', 'ember-dancer'];
+  playCard(eb, 'player', 0, { lane: 0 }); // chain 1
+  playCard(eb, 'player', 0, { lane: 1 }); // chain 2: no mend yet
+  const ebHpAt2 = eb.player.hp;
+  playCard(eb, 'player', 0, { lane: 2 }); // chain 3: Echo Bell mends 1
+  check('Echo Bell mends 1 at Harmony x3, not at x2',
+    ebHpAt2 === 20 && eb.player.hp === 21);
+  // New cards are playable in the engine
+  const v5c = newDuel({ rivalIndex: 0, seed: 88 });
+  v5c.player.lanterns = 9; v5c.player.maxLanterns = 9;
+  v5c.player.hand = ['ember-phoenix', 'ancient-willow', 'moonlit-tide'];
+  const v5RivalHp = v5c.rival.hp;
+  playCard(v5c, 'player', 0, { lane: 0 }); // Phoenix: swift, ping 2
+  check('Ember Phoenix: Swift 7/7, pings hero for 2',
+    v5c.player.board[0].swift && v5c.player.board[0].ready
+    && v5RivalHp - v5c.rival.hp === 2);
+  v5c.player.lanterns = 9; v5c.player.hp = 20;
+  playCard(v5c, 'player', 0, { lane: 2 }); // Willow: guard, mend 3
+  check('Ancient Willow: Guard 4/9, mends 3',
+    v5c.player.board[2].guard && v5c.player.board[2].hp === 11 && v5c.player.hp === 23);
+  v5c.player.lanterns = 9;
+  const v5Hand0 = v5c.player.hand.length;
+  playCard(v5c, 'player', 0, {}); // Moonlit Tide: draw 2, shield 3
+  check('Moonlit Tide draws 2 and shields 3',
+    v5c.player.hand.length === v5Hand0 + 1 && v5c.player.shield === 3);
+  const mt = newDuel({ rivalIndex: 0, seed: 89 });
+  mt.player.lanterns = 9; mt.player.maxLanterns = 9;
+  mt.player.hand = ['meteor-rite'];
+  mt.rival.board = [unitAt('ash-stag', 4, 5, false, true), unitAt('koi-squire', 1, 3, false), null];
+  playCard(mt, 'player', 0, {});
+  check('Meteor Rite scorches all enemy units for 4',
+    mt.rival.board[0].hp === 1 && mt.rival.board[1] === null);
+  // Endless Court scaling + duel fields
+  check('Endless scaling cycles rivals and grows tougher',
+    endlessScaling(0).rivalIndex === 0 && endlessScaling(0).hpBonus === 0
+    && endlessScaling(9).rivalIndex === 1 && endlessScaling(9).hpBonus === 18
+    && endlessScaling(9).skillBonus > endlessScaling(3).skillBonus);
+  const en = newDuel({
+    rivalIndex: 1, seed: 90, mode: 'endless', streak: 9,
+    rivalHpBonus: endlessScaling(9).hpBonus, skillBonus: endlessScaling(9).skillBonus,
+  });
+  check('Endless duel carries mode, streak and scaled rival health',
+    en.mode === 'endless' && en.streak === 9 && en.rival.maxHp === 26 + 18
+    && en.skillBonus > 0);
+  // v4 save migration: no endlessBest, old hero/relics/deck survive
+  const migrated = migrateCampaign({
+    cleared: 3, deck: [...STARTER_DECK, 'kiln-golem'], score: 1240,
+    heroId: 'corin', relics: ['ember-heart', 'phoenix-feather'],
+  });
+  check('v4 save migrates: progress kept, endlessBest defaults to 0',
+    migrated.cleared === 3 && migrated.deck.length === 25 && migrated.score === 1240
+    && migrated.heroId === 'corin' && migrated.relics.length === 2
+    && migrated.endlessBest === 0);
+  const migratedBad = migrateCampaign({ deck: ['not-a-card'], heroId: 'nobody', relics: ['nope'] });
+  check('corrupt save falls back safely (starter deck, Asha, no relics)',
+    migratedBad.deck.length === STARTER_DECK.length && migratedBad.heroId === 'asha'
+    && migratedBad.relics.length === 0);
   const passed = results.filter((r) => r.startsWith('PASS')).length;
   const report = `LANTERN COURT SELF-TEST: ${passed}/${results.length} passed\n${results.join('\n')}`;
   console.log(report);

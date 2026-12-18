@@ -41,8 +41,19 @@ export const hasRelic = (side, id) => side.relics.includes(id);
 // Relics that shape the duel before the first dawn.
 function applyStartRelics(side) {
   if (hasRelic(side, 'ember-heart')) { side.hp += 6; side.maxHp += 6; }
+  if (hasRelic(side, 'iron-lantern')) { side.hp += 2; side.maxHp += 2; side.shield += 4; }
   if (hasRelic(side, 'glass-aegis')) side.shield += 6;
   if (hasRelic(side, 'lantern-oil')) side.maxLanterns += 1;
+}
+
+// Endless Court: survive rival after rival; each streak step cycles the
+// eight rivals again, tougher (+2 health) and sharper (+0.03 skill) each time.
+export function endlessScaling(streak) {
+  return {
+    rivalIndex: streak % RIVALS.length,
+    hpBonus: streak * 2,
+    skillBonus: Math.min(0.35, streak * 0.03),
+  };
 }
 
 export function rivalDeck(rivalIndex, rng) {
@@ -60,7 +71,8 @@ export function rivalDeck(rivalIndex, rng) {
 
 export function newDuel({
   rivalIndex = 0, difficulty = 'court', playerDeck = STARTER_DECK, seed = 7,
-  heroId = 'asha', playerRelics = [],
+  heroId = 'asha', playerRelics = [], mode = 'campaign', streak = 0,
+  rivalHpBonus = 0, skillBonus = 0,
 } = {}) {
   const rng = makeRng(seed);
   const rival = RIVALS[rivalIndex];
@@ -68,10 +80,10 @@ export function newDuel({
   const hero = heroById(heroId);
   const rivalRelic = RIVAL_RELICS[rivalIndex];
   const state = {
-    rivalIndex, difficulty, seed, rng,
+    rivalIndex, difficulty, seed, rng, mode, streak, skillBonus,
     round: 1, turn: 'player', phase: 'play', // play | won | lost
     player: freshSide(`${hero.name}, ${hero.title}`, 30, playerDeck, rng, hero, playerRelics),
-    rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng,
+    rival: freshSide(rival.name, Math.max(16, rival.hp + diff + rivalHpBonus), rivalDeck(rivalIndex, rng), rng,
       heroForElement(rival.el), rivalRelic ? [rivalRelic] : []),
     harmony: { chain: 0, lastEl: null, best: 0 },
     log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null], intent: null,
@@ -204,6 +216,7 @@ export function canUseHeroPower(state, who) {
   if (state.phase !== 'play' || state.turn !== who || side.powerUsed) return false;
   if (side.lanterns < heroPowerCost(side)) return false;
   if (side.hero.power.kind === 'blessing' && !side.board.some(Boolean)) return false;
+  if (side.hero.power.kind === 'draw' && side.hand.length >= 8) return false;
   return true;
 }
 
@@ -224,6 +237,13 @@ export function useHeroPower(state, who) {
   } else if (power.kind === 'blessing') {
     for (const u of side.board) if (u) { u.atk += 1; u.hp += 1; u.maxHp += 1; u.flash = 'buffed'; }
     logLine(state, `${power.name}: every ally grows +1/+1.`);
+  } else if (power.kind === 'draw') {
+    drawCards(state, side, 2);
+    logLine(state, `${power.name}: two cards rise from the court.`);
+  }
+  if (hasRelic(side, 'storm-compass')) {
+    drawCards(state, side, 1);
+    logLine(state, 'Storm Compass points to another card.');
   }
   updateCrowns(state);
   checkEnd(state);
@@ -306,16 +326,21 @@ export function playCard(state, who, handIndex, target = {}) {
   const bonus = Math.max(0, chain - 1)
     + (chain >= 2 && hasRelic(side, 'harmony-bell') ? 1 : 0);
   logLine(state, `${side.name} plays ${card.name}${chain > 1 ? ` — Harmony ×${chain}!` : ''}`);
+  if (chain >= 3 && hasRelic(side, 'echo-bell') && side.hp < side.maxHp) {
+    side.hp += 1;
+    logLine(state, 'Echo Bell mends 1.');
+  }
 
   let fusedUnit = null;
   if (card.kind === 'unit' && fusing) {
     fusedUnit = fuseUnits(state, who, target.lane, card, bonus);
   } else if (card.kind === 'unit') {
     const bootsHp = hasRelic(side, 'briar-boots') ? 1 : 0;
+    const seedBonus = hasRelic(side, 'seed-pouch') && card.cost <= 2 ? 1 : 0;
     const unit = {
       uid: nextUid(), id: card.id, name: card.name, el: card.el, art: card.art,
-      atk: card.atk + (card.fx.harmonyAtk ? bonus : 0) + (hasRelic(side, 'ember-blade') ? 1 : 0),
-      hp: card.hp + bootsHp, maxHp: card.hp + bootsHp,
+      atk: card.atk + (card.fx.harmonyAtk ? bonus : 0) + (hasRelic(side, 'ember-blade') ? 1 : 0) + seedBonus,
+      hp: card.hp + bootsHp + seedBonus, maxHp: card.hp + bootsHp + seedBonus,
       ready: Boolean(card.fx.swift), guard: Boolean(card.fx.guard),
       swift: Boolean(card.fx.swift), flash: 'born',
     };
@@ -559,6 +584,7 @@ export function rivalTakeTurn(state, skill = 0.5) {
     const units = rival.board.filter(Boolean).length;
     const wants = kind === 'spark'
       || (kind === 'mend' && rival.hp <= rival.maxHp - 4)
+      || (kind === 'draw' && rival.hand.length <= 5)
       || (kind === 'blessing' && (units >= 2 || state.rng() < skill));
     if (wants) useHeroPower(state, 'rival');
   }
