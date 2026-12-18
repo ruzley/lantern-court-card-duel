@@ -45,6 +45,14 @@ export const CARD_POOL = [
 
 export const cardById = (id) => CARD_POOL.find((c) => c.id === id);
 
+// Lantern Fusion titles: two same-element units merge into one evolved unit
+// wearing the element's fusion title (components stay listed beneath it).
+export const FUSION_TITLES = {
+  ember: 'Phoenix Herald',
+  tide: 'Tide Leviathan',
+  thorn: 'Briar Titan',
+};
+
 // The deck every duelist starts the campaign with; draft rewards are added to it.
 export const STARTER_DECK = [
   'cinder-fox', 'cinder-fox', 'koi-squire', 'koi-squire', 'thorn-sprite', 'thorn-sprite',

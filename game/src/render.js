@@ -3,7 +3,7 @@
 
 import { COURTS, ELEMENTS, RIVALS, cardById } from './cards.js';
 import { cardArt, courtBackdrop, heroMedallion, lanternSvg } from './art.js';
-import { crownCount, intentFoiled, starsFor } from './engine.js';
+import { crownCount, fusionPreview, intentFoiled, starsFor } from './engine.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const elVars = (el) => `--el:${ELEMENTS[el].color};--el-glow:${ELEMENTS[el].glow}`;
@@ -28,15 +28,20 @@ export function cardHtml(cardId, { seed = 1, extraClass = '', keyHint = null, da
 
 function unitHtml(unit, { mine, targetable, intentHere = false }) {
   const el = ELEMENTS[unit.el];
-  const keywords = unit.guard ? '🛡 Guard' : `${el.glyph} ${el.name}`;
+  const keywords = unit.fused
+    ? `✦ ${esc(unit.fusedFrom.join(' ✦ '))}${unit.guard ? ' · 🛡 Guard' : ''}${unit.swift ? ' · Swift' : ''}`
+    : unit.guard ? '🛡 Guard' : `${el.glyph} ${el.name}${unit.swift ? ' · Swift' : ''}`;
   const tag = mine
     ? (unit.ready ? '<span class="ready-tag">⚔ Strike!</span>' : '<span class="wake-tag">waking…</span>')
     : (intentHere ? '<span class="intent-tag">⚠ will strike</span>' : '');
-  return `<button type="button" class="unit ${mine && unit.ready ? 'ready' : ''} ${mine && !unit.ready ? 'sleeping' : ''} ${unit.flash ? `flash-${unit.flash}` : ''}"
+  const fusionTag = unit.fused ? '<span class="fusion-tag">✦ FUSION ✦</span>' : '';
+  const partner = unit.fused && unit.partnerId
+    ? `<span class="fusion-partner">${cardArt(cardById(unit.partnerId), unit.uid + 1)}</span>` : '';
+  return `<button type="button" class="unit ${unit.fused ? 'fused' : ''} ${mine && unit.ready ? 'ready' : ''} ${mine && !unit.ready ? 'sleeping' : ''} ${unit.flash ? `flash-${unit.flash}` : ''}"
       style="${elVars(unit.el)}" data-unit="${mine ? 'mine' : 'theirs'}" data-lane="${unit.lane}"
-      aria-label="${esc(unit.name)}, attack ${unit.atk}, health ${unit.hp}">
-    ${tag}
-    <span class="art">${cardArt(cardById(unit.id), unit.uid)}</span>
+      aria-label="${esc(unit.name)}${unit.fused ? `, fused from ${esc(unit.fusedFrom.join(' and '))}` : ''}, attack ${unit.atk}, health ${unit.hp}">
+    ${tag}${fusionTag}
+    <span class="art">${cardArt(cardById(unit.id), unit.uid)}${partner}</span>
     <span class="uname">${esc(unit.name)}</span>
     <span class="ukey">${keywords}</span>
     <span class="stat-orb atk">${unit.atk}</span>
@@ -92,6 +97,24 @@ function strikeFxHtml(ui) {
   <div class="dmg-burst" style="left:${x}%;top:${yTo}%">−${fx.dmg}</div>`;
 }
 
+// When the selected hand unit can fuse onto this court, the court itself
+// advertises the result: "✦ FUSE ✦ → Briar Titan 4/5".
+function fusePreviewHtml(state, ui, lane) {
+  if (ui.selected == null) return '';
+  const card = cardById(state.player.hand[ui.selected]);
+  const preview = card && fusionPreview(state.player.board[lane], card, lane,
+    state.harmony.lastEl === card.el ? state.harmony.chain : 0);
+  if (!preview) return '';
+  return `<div class="fuse-preview">✦ FUSE ✦<span>→ ${esc(preview.name)} <b>${preview.atk}/${preview.hp}</b>${preview.guard ? ' 🛡' : ''}${preview.swift ? ' Swift' : ''}</span></div>`;
+}
+
+// The fusion moment: a burst banner naming both partners and the result.
+function fusionBannerHtml(ui) {
+  if (!ui.fusionFx) return '';
+  return `<div class="fusion-banner"><div class="fb-word">✦ FUSION! ✦</div>
+    <div class="fb-sub">${esc(ui.fusionFx.from.join(' ✦ '))} → <b>${esc(ui.fusionFx.name)} ${ui.fusionFx.atk}/${ui.fusionFx.hp}</b></div></div>`;
+}
+
 export function duelHtml(state, ui) {
   const rival = RIVALS[state.rivalIndex];
   const p = state.player;
@@ -109,7 +132,7 @@ export function duelHtml(state, ui) {
       const intentTarget = mine && intent?.kind === 'strike' && intent.lane === lane
         && state.rival.board[lane]?.uid === intent.uid;
       const cls = `slot ${targetable ? 'targetable' : ''} ${intentTarget ? 'intent-target' : ''}`;
-      if (unit) return `<div class="${cls}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">${unitHtml({ ...unit, lane }, { mine, targetable, intentHere })}</div>`;
+      if (unit) return `<div class="${cls}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">${unitHtml({ ...unit, lane }, { mine, targetable, intentHere })}${mine && targetable ? fusePreviewHtml(state, ui, lane) : ''}</div>`;
       return `<div class="${cls}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">
         <span class="empty-note">${targetable ? '✦ place here ✦' : mine ? 'your court stands empty' : 'no defender'}</span></div>`;
     };
@@ -134,14 +157,14 @@ export function duelHtml(state, ui) {
   const hand = p.hand.map((id, i) => {
     const card = cardById(id);
     const affordable = card.cost <= p.lanterns && state.turn === 'player';
-    const tilt = (i - (p.hand.length - 1) / 2) * 2.1;
-    const drop = Math.abs(i - (p.hand.length - 1) / 2) * 4;
+    const tilt = (i - (p.hand.length - 1) / 2) * 1.7;
+    const drop = Math.abs(i - (p.hand.length - 1) / 2) * 3;
     return cardHtml(id, {
       seed: i + 3,
       keyHint: i + 1,
       extraClass: `${affordable ? 'playable' : 'unaffordable'} ${ui.selected === i ? 'selected' : ''}`,
       dataAttrs: `data-hand="${i}"`,
-      styleExtra: `--tilt:${tilt}deg;--drop:${drop}px`,
+      styleExtra: `--tilt:${tilt}deg;--drop:${drop}px;--deal:${i}`,
     });
   }).join('');
 
@@ -174,9 +197,10 @@ export function duelHtml(state, ui) {
           <div class="crown-row">${crowns}</div>
           <div style="font-size:13px;color:#cfc3f5;margin-top:5px">Hold all three at dawn: draw + mend 2.</div>
         </div>
+        <div class="fusion-teach">✦ <b>LANTERN FUSION</b><span>Play a unit onto a same-element ally — they merge into one evolved unit.</span></div>
         <div class="log-wrap">
           <h3>📜 Duel Log</h3>
-          <div class="log">${state.log.slice(0, 4).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+          <div class="log">${state.log.slice(0, 3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
         </div>
       </aside>
       <div class="courts">${courts}${strikeFxHtml(ui)}</div>
@@ -199,6 +223,7 @@ export function duelHtml(state, ui) {
       ${hand}
       <div class="deck-pile"><div class="card-back">🏮</div><span>deck · ${p.deck.length}</span></div>
     </div>
+    ${fusionBannerHtml(ui)}
     ${ui.banner ? `<div class="turn-banner">${esc(ui.banner)}</div>` : ''}
   </div>`;
 }
@@ -223,12 +248,13 @@ export function titleHtml(campaign, ui) {
   <div class="screen title-screen">
     <div>
       <h1 class="game-title">LANTERN<br>COURT<span class="thin">DUEL OF THE NINE LANTERNS</span></h1>
-      <p class="tagline">Eight rivals hold the night court. Chain matching elements into
-        Harmony, crown all three courts, and light every lantern on the steps.</p>
+      <p class="tagline">Eight rivals hold the night court. Chain Harmony, fuse same-element
+        allies into evolved units, crown all three courts, and light every lantern.</p>
       <div class="how">
         <div>🏮 <b>Lanterns</b> are your energy — one more lights each dawn, up to nine.</div>
         <div>✦ <b>Harmony ×N</b> — play the same element in a row; spells and dancers grow stronger.</div>
         <div>♛ <b>Crowns</b> — rule Ember, Tide and Thorn courts at dawn to draw and mend.</div>
+        <div>✦ <b>Lantern Fusion</b> — play a unit onto a same-element ally to merge them into one evolved unit.</div>
         <div>🃏 Win a duel, then <b>draft 1 of 3</b> new cards into your deck.</div>
       </div>
       <div class="diff-row"><span style="letter-spacing:.14em;color:#ffc857">DIFFICULTY</span>${diffs}</div>
@@ -244,15 +270,23 @@ export function titleHtml(campaign, ui) {
   </div>`;
 }
 
+// Rising lanterns for the end screens: real rendered UI, gently bobbing so
+// a still screenshot always catches them lit.
+function lanternFlourishHtml(dim = false) {
+  const spots = [[6, 58, 54], [13, 34, 38], [20, 66, 44], [80, 62, 48], [87, 30, 36], [93, 56, 58], [27, 22, 30], [72, 18, 30]];
+  return `<div class="lantern-flourish ${dim ? 'dim' : ''}" aria-hidden="true">${spots.map(([x, y, size], i) =>
+    `<span class="rise-lantern" style="left:${x}%;top:${y}%;--rise:${i}">${lanternSvg(true, ['#ffc857', '#ff7a59', '#2fd4c4', '#ff8fb2'][i % 4]).replace('<svg', `<svg width="${size}" height="${Math.round(size * 1.33)}"`)}</span>`).join('')}</div>`;
+}
+
 export function victoryHtml(state, draftIds, campaign) {
   const rival = RIVALS[state.rivalIndex];
   const stars = starsFor(state);
   const starRow = [1, 2, 3].map((i) => `<span class="${i <= stars ? '' : 'dim'}">★</span>`).join('');
   const finalWin = state.rivalIndex === RIVALS.length - 1;
-  return `${courtBackdrop()}
+  return `${courtBackdrop()}${lanternFlourishHtml()}
   <div class="screen end-screen">
     <div class="end-word">VICTORY</div>
-    <div class="end-portrait">${heroMedallion(rival, 92)}<span class="bowed">✓ bows to you</span></div>
+    <div class="end-portrait">${heroMedallion(rival, 116)}<span class="bowed">✓ ${esc(rival.name)} bows to you</span></div>
     <div class="stars">${starRow}</div>
     <p class="end-sub">${finalWin
       ? 'The Lantern Sovereign bows. All nine lanterns burn for you, Guest Duelist — the night court is yours.'
@@ -272,10 +306,10 @@ export function victoryHtml(state, draftIds, campaign) {
 
 export function defeatHtml(state, campaign) {
   const rival = RIVALS[state.rivalIndex];
-  return `${courtBackdrop()}
+  return `${courtBackdrop()}${lanternFlourishHtml(true)}
   <div class="screen end-screen">
     <div class="end-word defeat">DEFEAT</div>
-    <div class="end-portrait">${heroMedallion(rival, 92)}<span class="bowed dark">still holds the court</span></div>
+    <div class="end-portrait">${heroMedallion(rival, 116)}<span class="bowed dark">${esc(rival.name)} still holds the court</span></div>
     <p class="end-sub">${esc(rival.name)} extinguishes your last lantern.
       “${esc(rival.taunt)}”<br>The court keeps your deck — climb again, duelist.</p>
     <div class="end-stats">
@@ -286,8 +320,9 @@ export function defeatHtml(state, campaign) {
     </div>
     <div class="panel" style="padding:16px 26px;max-width:760px;font-size:16.5px;line-height:1.5">
       <b style="color:#ffd166">Court wisdom:</b> read the <b>Rival Intent</b> banner every turn and
-      foil it — remove the telegraphed striker or park a Guard in its court. Save matching
-      elements to build Harmony before casting Spark Rite; every crown at dawn is a card and a mend.
+      foil it — remove the telegraphed striker or park a Guard in its court. Fuse a
+      same-element pair into one evolved unit when a court must hold, and save matching
+      elements to build Harmony before casting Spark Rite.
     </div>
     <div class="end-actions">
       <button class="gold-btn" data-action="retry">🏮 Duel Again</button>

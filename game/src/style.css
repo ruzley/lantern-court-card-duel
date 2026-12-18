@@ -347,3 +347,141 @@ button:focus-visible, .card:focus-visible { outline: 3px solid #ffe3a3; outline-
 .end-portrait { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
 .end-portrait .bowed { font-size: 19px; font-style: italic; color: #a7f3ea; }
 .end-portrait .bowed.dark { color: #ff9db0; }
+
+/* ---------- v3: Lantern Fusion, cover composition, end-screen flourish ---------- */
+#stage { background: #1a1444; }
+.panel { background: linear-gradient(180deg, rgba(38,28,84,.94), rgba(22,16,56,.95)); }
+
+/* Duel table: hand fully inside the frame, bigger units/orbs, slimmer rails. */
+.duel { grid-template-rows: 80px minmax(0, 1fr) 198px; gap: 6px; padding: 10px 16px; }
+.arena { grid-template-columns: 230px minmax(0, 1fr) 230px; gap: 10px; }
+.rail { padding: 11px 12px; gap: 7px; }
+.log { font-size: 12.5px; }
+.hp-big { font-size: 34px; }
+.opp-hand .card-back { width: 58px; height: 82px; }
+.court { grid-template-rows: minmax(0, 1fr) 34px minmax(0, 1fr); }
+.court-label { font-size: 17px; }
+.unit { width: 232px; height: 210px; }
+.unit .art { height: 122px; position: relative; }
+.unit .uname { font-size: 18.5px; margin-top: 6px; }
+.unit .ukey { font-size: 12.5px; padding: 2px 52px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unit .stat-orb { width: 46px; height: 46px; font-size: 23px; bottom: 6px; }
+.unit .stat-orb.atk { left: 6px; } .unit .stat-orb.hp { right: 6px; }
+.unit.sleeping { filter: saturate(.72) brightness(.9); }
+.hand-row { padding: 0 92px 10px; }
+.hand-row .card { width: 152px; height: 184px; margin: 0 4px; flex: 0 1 152px;
+  animation: deal-in .55s ease backwards; animation-delay: calc(var(--deal, 0) * 70ms); }
+.hand-row .card .art { height: 74px; }
+.hand-row .card .cname { font-size: 15px; min-height: 19px; }
+.hand-row .card .ctext { font-size: 12.5px; }
+.hand-row .card .stat-orb { width: 42px; height: 42px; font-size: 21px; }
+.card .cost { width: 46px; height: 46px; font-size: 24px; top: -12px; left: -12px; }
+.card .key-hint { bottom: 6px; }
+.hand-row .card.selected { transform: rotate(0deg) translateY(-12px) scale(1.06); }
+.hand-row .card.playable:hover { transform: rotate(0deg) translateY(-10px) scale(1.04); }
+.harmony-box .h-big { font-size: 46px; }
+.harmony-box.flare .h-big { font-size: 52px; }
+.intent-box .i-text { font-size: 16px; }
+.hint { font-size: 14px; }
+.fusion-teach { border: 1.5px solid rgba(255,209,102,.75); border-radius: 12px; padding: 7px 10px;
+  background: linear-gradient(180deg, rgba(120,70,10,.5), rgba(40,24,60,.7));
+  font-size: 13px; line-height: 1.35; color: #ffe9a8; }
+.fusion-teach b { letter-spacing: .08em; color: #ffd166; }
+.fusion-teach span { display: block; color: #f4e8c8; margin-top: 2px; }
+
+/* Fusion on the board: gold frame, tag, partner medallion, preview, banner. */
+.unit.fused { border: 3px solid #ffd166;
+  box-shadow: 0 14px 30px rgba(0,0,0,.65), 0 0 30px rgba(255,190,70,.8), inset 0 0 0 2px rgba(255,243,207,.3); }
+.unit.fused .uname { color: #ffe9a8; letter-spacing: .02em; }
+.unit .fusion-tag { position: absolute; top: -12px; left: 8px; z-index: 4;
+  background: linear-gradient(180deg, #ffe9a8, #f0a832); color: #4a2c04;
+  font-size: 13px; font-weight: bold; letter-spacing: .06em;
+  border-radius: 999px; padding: 2px 11px; border: 1.5px solid #fffbe8;
+  box-shadow: 0 0 16px rgba(255,200,87,.85); }
+.unit.fused .intent-tag { left: auto; right: 8px; }
+.fusion-partner { position: absolute; right: 6px; top: 6px; width: 54px; height: 54px;
+  border-radius: 50%; overflow: hidden; border: 2.5px solid #ffd166;
+  box-shadow: 0 4px 14px rgba(0,0,0,.6), 0 0 14px rgba(255,200,87,.7); }
+.fusion-partner svg { width: 100%; height: 100%; display: block; }
+.fuse-preview { position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
+  z-index: 6; pointer-events: none; text-align: center; white-space: nowrap;
+  background: linear-gradient(180deg, #ffe9a8, #f0a832); color: #4a2c04;
+  font-size: 19px; font-weight: bold; letter-spacing: .05em;
+  border: 2px solid #fffbe8; border-radius: 14px; padding: 7px 16px;
+  box-shadow: 0 10px 28px rgba(0,0,0,.65), 0 0 30px rgba(255,200,87,.9);
+  animation: fuse-preview-pulse .8s ease-in-out infinite alternate; }
+.fuse-preview span { display: block; font-size: 16.5px; letter-spacing: 0; }
+@keyframes fuse-preview-pulse {
+  from { transform: translate(-50%, -50%) scale(1); }
+  to { transform: translate(-50%, -50%) scale(1.07); } }
+.fusion-banner { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  z-index: 40; text-align: center; pointer-events: none;
+  animation: fusion-burst .55s ease both; }
+.fusion-banner .fb-word { font-size: 66px; font-weight: bold; letter-spacing: .06em; color: #fff7e0;
+  text-shadow: 0 0 34px rgba(255,180,60,1), 0 4px 0 #a15c10, 0 8px 22px #000; }
+.fusion-banner .fb-sub { display: inline-block; margin-top: 6px; font-size: 20px; color: #ffe9a8;
+  background: rgba(16,10,40,.88); border: 1.5px solid #ffd166; border-radius: 999px; padding: 6px 20px; }
+.unit.flash-fused { animation: fusion-burst .6s ease; }
+
+/* Named feel: deal-in, card-flip, strike-lunge, fusion-burst, victory-lanterns. */
+@keyframes deal-in {
+  from { transform: rotate(var(--tilt, 0deg)) translateY(calc(var(--drop, 0px) + 20px)); opacity: .7; }
+  to { transform: rotate(var(--tilt, 0deg)) translateY(var(--drop, 0px)); opacity: 1; } }
+@keyframes card-flip {
+  from { transform: rotateY(55deg) translateY(14px); opacity: .75; }
+  to { transform: rotateY(0deg) translateY(0); opacity: 1; } }
+@keyframes strike-lunge { 40% { transform: translateY(-16px) scale(1.06); } }
+@keyframes fusion-burst {
+  0% { transform: scale(.72); filter: brightness(2.1); }
+  55% { transform: scale(1.09); filter: brightness(1.45); }
+  100% { transform: scale(1); filter: brightness(1); } }
+.fusion-banner { animation-name: fusion-banner-pop; }
+@keyframes fusion-banner-pop {
+  0% { transform: translate(-50%, -50%) scale(.6); opacity: 0; }
+  55% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+.unit.flash-struck { animation: strike-lunge .4s ease; }
+.draft-row .card { animation: card-flip .6s ease backwards; }
+.draft-row .card:nth-child(2) { animation-delay: .12s; }
+.draft-row .card:nth-child(3) { animation-delay: .24s; }
+
+/* Title: room for the Fusion line. */
+.title-screen { padding: 24px 40px; }
+.game-title { font-size: 72px; }
+.tagline { font-size: 17.5px; margin: 14px 0 16px; }
+.how { font-size: 15.5px; gap: 7px; margin-bottom: 18px; }
+
+/* End screens: portrait, caption and stars stacked — nothing overlaps. */
+.end-screen { padding-top: 16px; }
+.end-word { font-size: 70px; }
+.end-portrait { flex-direction: column; gap: 6px; margin-top: 6px; }
+.end-portrait .bowed { font-size: 18px; font-style: italic; color: #a7f3ea;
+  background: rgba(10,40,44,.75); border: 1.5px solid rgba(47,212,196,.6);
+  border-radius: 999px; padding: 3px 18px; }
+.end-portrait .bowed.dark { color: #ff9db0; background: rgba(52,14,30,.75);
+  border-color: rgba(255,93,115,.6); }
+.stars { font-size: 38px; line-height: 1.15; }
+.end-sub { font-size: 19.5px; margin: 8px 0 2px; }
+.end-stats { margin: 10px 0 14px; }
+.end-stats .panel { padding: 8px 20px; }
+.end-stats b { font-size: 25px; }
+.draft-title { font-size: 20px; margin-top: 2px; }
+.draft-row { gap: 22px; margin-top: 6px; }
+.draft-row .card { width: 174px; height: 246px; }
+.draft-row .card .art { height: 104px; }
+.lantern-flourish { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.lantern-flourish.dim { filter: saturate(.35) brightness(.65); }
+.rise-lantern { position: absolute; display: block;
+  filter: drop-shadow(0 0 14px rgba(255,200,87,.75));
+  animation: victory-lanterns 3.4s ease-in-out infinite alternate;
+  animation-delay: calc(var(--rise, 0) * -0.45s); }
+@keyframes victory-lanterns {
+  from { transform: translateY(16px); opacity: .78; }
+  to { transform: translateY(-20px); opacity: 1; } }
+
+/* v3 fixes: orb numbers centred, fused component line wraps, burst stays lit. */
+.unit .stat-orb, .card .stat-orb { display: grid; place-items: center; }
+.unit.fused .ukey { white-space: normal; line-height: 1.2; font-size: 12px; padding: 2px 54px 0; }
+.dmg-burst { font-size: 48px; opacity: 1; animation: dmg-pop .9s ease; }
+@keyframes dmg-pop { 0% { scale: .4; } 25% { scale: 1.25; }
+  60% { scale: 1; } 100% { scale: 1.05; } }

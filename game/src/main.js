@@ -5,8 +5,8 @@
 import { RIVALS, STARTER_DECK, cardById } from './cards.js';
 import {
   beginTurn, canPlay, computeIntent, crownCount, draftChoices, endTurn,
-  intentFoiled, logLine, newDuel, playCard, rivalTakeTurn, unitStrike,
-  updateCrowns,
+  fusionPreview, intentFoiled, logLine, newDuel, playCard, rivalTakeTurn,
+  unitStrike, updateCrowns,
 } from './engine.js';
 import { defeatHtml, duelHtml, titleHtml, victoryHtml } from './render.js';
 import { isMuted, setMuted, sfx } from './audio.js';
@@ -41,14 +41,14 @@ let screen = 'title';
 let difficulty = 'court';
 let state = null;
 let draftIds = [];
-const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false, strikeFx: null };
+const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false, strikeFx: null, fusionFx: null };
 
 function defaultHint() {
   if (!state) return '';
   const ready = state.player.board.filter((u) => u?.ready).length;
   return ready
     ? `<b>${ready} unit${ready > 1 ? 's' : ''} ready to strike.</b><br>Click a glowing unit, or play a card from your hand.`
-    : 'Pick a card from your hand.<br>Match elements to build <b>Harmony ×N</b>.';
+    : 'Pick a card from your hand.<br>Match elements for <b>Harmony ×N</b> — or <b>✦ FUSE ✦</b> onto a same-element ally.';
 }
 
 function render() {
@@ -98,7 +98,10 @@ function afterAction() {
 function targetsFor(card) {
   const p = state.player;
   const r = state.rival;
-  if (card.kind === 'unit') return [0, 1, 2].filter((l) => !p.board[l]).map((l) => `mine:${l}`);
+  if (card.kind === 'unit') {
+    return [0, 1, 2].filter((l) => !p.board[l] || fusionPreview(p.board[l], card, l))
+      .map((l) => `mine:${l}`);
+  }
   if (card.fx.buff) return [0, 1, 2].filter((l) => p.board[l]).map((l) => `mine:${l}`);
   if (card.fx.bolt || card.fx.boltUnit) return [0, 1, 2].filter((l) => r.board[l]).map((l) => `theirs:${l}`);
   return [];
@@ -111,7 +114,7 @@ function selectHand(index) {
   if (!canPlay(state, 'player', cardId)) {
     ui.hint = card.cost > state.player.lanterns
       ? `<b>${card.name}</b> needs ${card.cost} lanterns — you have ${state.player.lanterns} lit.`
-      : 'Your three courts are full. Strike, or end the turn.';
+      : 'Your courts are full and no same-element ally can fuse. Strike, or end the turn.';
     sfx.hurt();
     render();
     return;
@@ -128,8 +131,15 @@ function selectHand(index) {
   ui.selected = index;
   ui.targetLanes = targetsFor(card);
   sfx.select();
+  const fuseLane = card.kind === 'unit'
+    ? [0, 1, 2].find((l) => fusionPreview(state.player.board[l], card, l)) : undefined;
+  const fusePreview = fuseLane != null
+    ? fusionPreview(state.player.board[fuseLane], card, fuseLane,
+      state.harmony.lastEl === card.el ? state.harmony.chain : 0) : null;
   ui.hint = card.kind === 'unit'
-    ? `<b>${card.name}</b> selected — click a glowing court to place it.`
+    ? (fusePreview
+      ? `<b>${card.name}</b> selected — <b>✦ FUSE ✦</b> onto ${state.player.board[fuseLane].name} → <b>${fusePreview.name} ${fusePreview.atk}/${fusePreview.hp}</b>, or place it in an empty court.`
+      : `<b>${card.name}</b> selected — click a glowing court to place it.`)
     : card.fx.buff
       ? `<b>${card.name}</b> — click one of your units to bless it.`
       : (card.fx.bolt || card.fx.boltUnit)
@@ -149,6 +159,11 @@ function clickSlot(side, lane) {
   if (result.ok) {
     sfx.play(result.chain);
     if (card.fx.healHero || card.fx.shield) sfx.heal();
+    if (result.fused) {
+      ui.fusionFx = state.lastFusion;
+      sfx.fusion();
+      setTimeout(() => { ui.fusionFx = null; if (screen === 'duel') render(); }, 1700);
+    }
   }
   afterAction();
 }
@@ -165,7 +180,13 @@ function doEndTurn() {
     ui.banner = null;
     const skill = Math.min(0.97, Math.max(0.05,
       RIVALS[state.rivalIndex].skill + { casual: -0.18, court: 0, champion: 0.12 }[difficulty]));
+    state.lastFusion = null;
     rivalTakeTurn(state, skill);
+    if (state.lastFusion?.who === 'rival' && state.phase === 'play') {
+      ui.fusionFx = state.lastFusion;
+      sfx.fusion();
+      setTimeout(() => { ui.fusionFx = null; if (screen === 'duel') render(); }, 1700);
+    }
     if (state.phase === 'play') ui.banner = 'YOUR TURN';
     afterAction();
     setTimeout(() => { ui.banner = null; if (screen === 'duel') render(); }, 1100);
@@ -222,7 +243,7 @@ addEventListener('keydown', (event) => {
 // ---------- deterministic screenshot states ----------
 function unitAt(id, atk, hp, ready, guard = false) {
   const card = cardById(id);
-  return { uid: 100 + atk * 7 + hp, id, name: card.name, el: card.el, art: card.art, atk, hp, maxHp: card.hp, ready, guard, flash: null };
+  return { uid: 100 + atk * 7 + hp, id, name: card.name, el: card.el, art: card.art, atk, hp, maxHp: card.hp, ready, guard, swift: Boolean(card.fx.swift), flash: null };
 }
 
 function shotDuel() {
@@ -231,24 +252,33 @@ function shotDuel() {
   state.player.hp = 24; state.player.shield = 3;
   state.player.lanterns = 5; state.player.maxLanterns = 7;
   state.rival.hp = 19;
-  state.player.board = [unitAt('ember-dancer', 5, 3, true), unitAt('harbour-turtle', 2, 8, false, true), null];
+  // A real Lantern Fusion on the board: Pyre Serpent 7/6 ✦ Cinder Fox 2/1
+  // (Swift) -> Phoenix Herald 8/7, ready to strike this very turn.
+  const phoenix = {
+    uid: 901, id: 'pyre-serpent', partnerId: 'cinder-fox', name: 'Phoenix Herald',
+    el: 'ember', art: 'serpent', atk: 8, hp: 7, maxHp: 7, ready: true,
+    guard: false, swift: true, fused: true,
+    fusedFrom: ['Pyre Serpent', 'Cinder Fox'],
+    fusedFromIds: ['pyre-serpent', 'cinder-fox'], flash: null,
+  };
+  state.player.board = [phoenix, unitAt('harbour-turtle', 2, 8, false, true), unitAt('golden-owl', 3, 4, false)];
   state.rival.board = [unitAt('ash-stag', 4, 5, false, true), unitAt('tide-oracle', 2, 4, false), unitAt('briar-hound', 3, 3, false)];
-  state.player.hand = ['cinder-fox', 'ember-dancer', 'spark-rite', 'still-water', 'pyre-serpent'];
+  state.player.hand = ['spark-rite', 'still-water', 'thorn-sprite', 'ember-dancer', 'lantern-moth'];
   state.rival.hand = ['koi-squire', 'mist-crane', 'glass-shield', 'undertow'];
   state.player.deck = state.player.deck.slice(0, 11);
   state.harmony = { chain: 3, lastEl: 'ember', best: 3 };
+  state.fusionCount.player = 1;
   state.log = [
+    'FUSION! Pyre Serpent ✦ Cinder Fox → Phoenix Herald 8/7!',
     'You play Lantern Moth — Harmony ×3!',
-    'Ember Dancer strikes Ash Stag for 6.',
     'Mira of the Tide Court plays Briar Hound.',
-    'Three crowns at dawn — the court draws you a card and mends 2.',
   ];
   updateCrowns(state);
   state.intent = computeIntent(state); // Ash Stag telegraphs its strike back
-  ui.selected = 1;
+  ui.selected = 2; // Thorn Sprite: the Thorn Court advertises ✦ FUSE ✦
   ui.targetLanes = ['mine:2'];
-  ui.strikeFx = { lane: 0, fromPlayer: true, dmg: 6 };
-  ui.hint = '<b>Ember Dancer</b> selected — click the glowing Thorn Court.<br>Harmony ×3 makes her a <b>6/3</b> on arrival.';
+  ui.strikeFx = { lane: 0, fromPlayer: true, dmg: 9 };
+  ui.hint = '<b>Thorn Sprite</b> selected — <b>✦ FUSE ✦</b> onto Golden Owl → <b>Briar Titan 4/6</b>.';
   screen = 'duel';
   render();
 }
@@ -297,7 +327,9 @@ function runSelfTest() {
   s.player.lanterns = 9; s.player.maxLanterns = 9;
   s.player.hand = ['cinder-fox', 'lantern-moth', 'ember-dancer', 'spark-rite'];
   check('play unit into court', playCard(s, 'player', 0, { lane: 0 }).ok && s.player.board[0]?.name === 'Cinder Fox');
-  check('occupied court refused', !playCard(s, 'player', 0, { lane: 0 }).ok);
+  s.player.hand.unshift('koi-squire');
+  check('occupied court refused for a different element', !playCard(s, 'player', 0, { lane: 0 }).ok);
+  s.player.hand.shift();
   playCard(s, 'player', 0, { lane: 1 });
   check('harmony chain grows on matching element', s.harmony.chain === 2);
   const dancer = playCard(s, 'player', 0, { lane: 2 });
@@ -378,6 +410,63 @@ function runSelfTest() {
   rivalTakeTurn(pl, 0.9);
   check('telegraphed card is played on the rival turn',
     pl.rival.board.some((u) => u?.id === 'pyre-serpent'));
+  // Lantern Fusion: same element merges, different element is refused
+  const fu = newDuel({ rivalIndex: 0, seed: 55 });
+  fu.player.lanterns = 9; fu.player.maxLanterns = 9;
+  fu.player.hand = ['pyre-serpent', 'cinder-fox', 'koi-squire', 'ash-stag'];
+  playCard(fu, 'player', 0, { lane: 0 }); // Pyre Serpent 7/6, not ready
+  const preview = fusionPreview(fu.player.board[0], cardById('cinder-fox'), 0);
+  check('fusion preview shows Phoenix Herald 8/7 with Swift',
+    preview?.name === 'Phoenix Herald' && preview.atk === 8 && preview.hp === 7 && preview.swift);
+  const fusedPlay = playCard(fu, 'player', 0, { lane: 0 }); // Cinder Fox fuses on
+  const phoenix = fu.player.board[0];
+  check('same-element unit fuses into one evolved unit',
+    fusedPlay.ok && fusedPlay.fused && phoenix.fused && phoenix.name === 'Phoenix Herald'
+    && phoenix.fusedFrom.join('+') === 'Pyre Serpent+Cinder Fox' && fu.fusionCount.player === 1);
+  check('fusion stat math: stronger in full + half the weaker (8/7)',
+    phoenix.atk === 8 && phoenix.hp === 7 && phoenix.maxHp === 7);
+  check('fused unit inherits Swift and may strike at once', phoenix.swift && phoenix.ready);
+  check('a fused unit cannot fuse again',
+    !playCard(fu, 'player', 1, { lane: 0 }).ok && fu.player.board[0] === phoenix);
+  fu.player.hand = ['koi-squire'];
+  fu.player.board[1] = unitAt('ember-dancer', 4, 3, true);
+  check('different-element fusion is refused',
+    !playCard(fu, 'player', 0, { lane: 1 }).ok && fu.player.board[1].name === 'Ember Dancer');
+  // Keyword inheritance + exhaustion without Swift; Guard survives fusion
+  const kw = newDuel({ rivalIndex: 0, seed: 56 });
+  kw.player.lanterns = 9; kw.player.maxLanterns = 9;
+  kw.player.hand = ['ash-stag', 'ember-dancer'];
+  playCard(kw, 'player', 0, { lane: 0 }); // Ash Stag 4/5 Guard
+  kw.player.board[0].ready = true;
+  playCard(kw, 'player', 0, { lane: 0 }); // Ember Dancer 4/3 fuses on (no Swift)
+  check('fusion inherits Guard; without Swift it cannot strike that turn',
+    kw.player.board[0].guard && !kw.player.board[0].ready
+    && kw.player.board[0].atk === 7 && kw.player.board[0].hp === 7); // Harmony-fed Dancer 5 + half the Stag
+  // Full board: fusion is still playable; fused unit strikes and can die
+  const fb = newDuel({ rivalIndex: 0, seed: 57 });
+  fb.player.lanterns = 9; fb.player.maxLanterns = 9;
+  fb.player.board = [unitAt('cinder-fox', 2, 1, true), unitAt('koi-squire', 1, 3, false), unitAt('thorn-sprite', 2, 2, false)];
+  fb.player.hand = ['ember-dancer'];
+  check('full board still allows a fusion play', canPlay(fb, 'player', 'ember-dancer'));
+  playCard(fb, 'player', 0, { lane: 0 }); // Dancer 4/3 + Fox 2/1 -> 5/4 Swift
+  check('fused unit strikes across its court',
+    fb.player.board[0].atk === 5 && unitStrike(fb, 'player', 0).ok && fb.rival.hp < fb.rival.maxHp);
+  fb.rival.board[0] = unitAt('pyre-serpent', 7, 6, true);
+  fb.turn = 'rival';
+  unitStrike(fb, 'rival', 0);
+  check('fused unit dies and discards both components',
+    fb.player.board[0] === null && fb.player.discard.includes('ember-dancer')
+    && fb.player.discard.includes('cinder-fox'));
+  // The rival AI fuses its own same-element pair
+  const ai = newDuel({ rivalIndex: 3, seed: 58 });
+  ai.rival.board = [unitAt('ash-stag', 4, 5, false, true), null, null];
+  ai.rival.hand = ['cinder-fox'];
+  ai.rival.lanterns = 9; ai.rival.maxLanterns = 9;
+  ai.intent = null;
+  ai.turn = 'rival';
+  rivalTakeTurn(ai, 0.95);
+  check('rival AI fuses a same-element pair',
+    ai.rival.board[0]?.fused === true && ai.fusionCount.rival === 1);
   const passed = results.filter((r) => r.startsWith('PASS')).length;
   const report = `LANTERN COURT SELF-TEST: ${passed}/${results.length} passed\n${results.join('\n')}`;
   console.log(report);

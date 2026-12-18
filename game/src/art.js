@@ -6,9 +6,9 @@
 import { ELEMENTS } from './cards.js';
 
 const SKIES = {
-  ember: ['#2a0f2e', '#7a1e2b', '#e85d3c'],
-  tide: ['#04263b', '#0a5a6e', '#1fa8a0'],
-  thorn: ['#14260f', '#46580f', '#c98f1f'],
+  ember: ['#3a1438', '#93303a', '#f0714a'],
+  tide: ['#06334d', '#0e7284', '#27c2b4'],
+  thorn: ['#1d3312', '#5c7214', '#dda52c'],
 };
 const HALO = { ember: '#ffd166', tide: '#d8fbff', thorn: '#ffe9a8' };
 
@@ -279,21 +279,24 @@ function scenery(el, seed) {
     : el === 'thorn'
       ? '<path d="M0 67 Q22 58 44 65 Q70 57 100 65 L100 74 L0 74Z" fill="#16280c"/><path d="M10 70 l2 -6 M26 71 l2 -6 M76 70 l2 -6 M90 71 l2 -6" stroke="#57b83e" stroke-width="1.8" stroke-linecap="round"/>'
       : '<path d="M0 68 L24 56 L44 65 L68 54 L88 63 L100 58 L100 74 L0 74Z" fill="#2a0d1c"/><path d="M14 68 q2 -6 0 -9 q5 4 3 9Z M84 66 q2 -6 0 -9 q5 4 3 9Z" fill="#ff7a59"/>';
+  // Scenery is stretched sideways (viewBox is 140 wide) so card art boxes,
+  // which are wider than tall, show the WHOLE creature instead of cropping it.
   return `<defs><linearGradient id="sky-${el}-${seed}" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="${dark}"/><stop offset=".58" stop-color="${mid}"/><stop offset="1" stop-color="${bright}"/></linearGradient></defs>
+    <g transform="translate(-20 0) scale(1.4 1)">
     <rect width="100" height="74" fill="url(#sky-${el}-${seed})"/>${stars}
     <circle cx="50" cy="38" r="27" fill="${HALO[el]}" opacity=".2"/>
     <circle cx="50" cy="38" r="21" fill="${HALO[el]}" opacity=".32"/>
-    ${mid_layer}${ground}`;
+    ${mid_layer}${ground}</g>`;
 }
 
 export function cardArt(card, seed = 1) {
   const el = ELEMENTS[card.el];
   const body = CREATURES[card.art] || CREATURES.lanterns;
-  return `<svg viewBox="0 0 100 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+  return `<svg viewBox="-20 0 140 74" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     ${scenery(card.el, seed)}
     <g stroke="#1b1030" stroke-width="1.6" stroke-linejoin="round">${body}</g>
-    <g fill="none" stroke="${el.glow}" stroke-width="1.1" opacity=".65"><rect x="1.5" y="1.5" width="97" height="71" rx="5"/></g>
+    <g fill="none" stroke="${el.glow}" stroke-width="1.1" opacity=".65"><rect x="-18.5" y="1.5" width="137" height="71" rx="5"/></g>
   </svg>`;
 }
 
@@ -426,13 +429,13 @@ export function courtBackdrop() {
       const colors = ['#ffc857', '#ff7a59', '#2fd4c4', '#ff8fb2'];
       return `<g><line x1="${x}" y1="${y + sag}" x2="${x}" y2="${y + sag + 8}" stroke="#5a4a72" stroke-width="1.4"/>
         <ellipse cx="${x}" cy="${y + sag + 19}" rx="9" ry="11" fill="${colors[(i + row) % 4]}" opacity=".92"/>
-        <ellipse cx="${x}" cy="${y + sag + 19}" rx="16" ry="18" fill="${colors[(i + row) % 4]}" opacity=".14"/></g>`;
+        <ellipse cx="${x}" cy="${y + sag + 19}" rx="16" ry="18" fill="${colors[(i + row) % 4]}" opacity=".09"/></g>`;
     }).join('');
     return `<path d="M0 ${y} Q640 ${y + 58} 1280 ${y}" stroke="#5a4a72" fill="none" stroke-width="1.6"/>${lamps}`;
   }).join('');
   return `<svg class="backdrop" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs><linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0a0e2a"/><stop offset=".55" stop-color="#1b1440"/><stop offset="1" stop-color="#2b1440"/>
+      <stop offset="0" stop-color="#11163a"/><stop offset=".55" stop-color="#251a52"/><stop offset="1" stop-color="#381a4e"/>
     </linearGradient></defs>
     <rect width="1280" height="800" fill="url(#night)"/>
     <circle cx="1090" cy="118" r="62" fill="#fff3cf"/><circle cx="1066" cy="102" r="54" fill="#141038" opacity=".55"/>

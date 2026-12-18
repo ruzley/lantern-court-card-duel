@@ -1,8 +1,8 @@
-// Lantern Court duel engine: turns, lantern energy, Harmony chains, court
-// crowns, combat and the rival AI. Pure state transitions — rendering lives
+// Lantern Court duel engine: turns, lantern energy, Harmony chains, Lantern
+// Fusion, court crowns, combat and the rival AI. Pure state transitions — rendering lives
 // in render.js, input in main.js, so every rule here is unit-testable.
 
-import { CARD_POOL, COURTS, RIVALS, STARTER_DECK, cardById } from './cards.js';
+import { CARD_POOL, COURTS, FUSION_TITLES, RIVALS, STARTER_DECK, cardById } from './cards.js';
 
 let uidCounter = 1;
 export const nextUid = () => uidCounter++;
@@ -57,6 +57,7 @@ export function newDuel({ rivalIndex = 0, difficulty = 'court', playerDeck = STA
     rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng),
     harmony: { chain: 0, lastEl: null, best: 0 },
     log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null], intent: null,
+    fusionCount: { player: 0, rival: 0 }, lastFusion: null,
   };
   drawCards(state, state.player, 5);
   drawCards(state, state.rival, 5);
@@ -130,7 +131,7 @@ function damageUnit(state, owner, lane, amount, source) {
   unit.flash = 'hurt';
   logLine(state, `${source} wounds ${unit.name} for ${amount}.`);
   if (unit.hp <= 0) {
-    owner.discard.push(unit.id);
+    owner.discard.push(...(unit.fusedFromIds || [unit.id]));
     owner.board[lane] = null;
     logLine(state, `${unit.name} gutters out like a spent lantern.`);
   }
@@ -163,11 +164,69 @@ export function canPlay(state, who, cardId) {
   const card = cardById(cardId);
   if (!card || state.phase !== 'play' || state.turn !== who) return false;
   if (card.cost > side.lanterns) return false;
-  if (card.kind === 'unit' && side.board.every(Boolean)) return false;
+  if (card.kind === 'unit' && side.board.every(Boolean)
+    && !side.board.some((u) => fusionPreview(u, card))) return false;
   return true;
 }
 
-// target: { lane } for units and targeted spells, { hero: 'player'|'rival' } for bolts.
+
+// ---- Lantern Fusion ----
+// Play a unit onto a court already holding your own unit of the SAME element
+// and the two fuse into one evolved unit wearing the element's fusion title.
+// Balance (the "fusion tax"): the fused unit keeps the stronger partner's
+// attack/health in full plus HALF (rounded up) of the weaker partner's, so
+// fusing is a tempo/keyword play, not free stats. It inherits Swift and Guard
+// from either partner, counts as one unit, may strike the turn it fuses only
+// if it inherited Swift, and a fused unit cannot fuse again.
+export function fusionPreview(boardUnit, card, lane = -1, harmonyBonus = 0) {
+  if (!boardUnit || !card || card.kind !== 'unit') return null;
+  if (boardUnit.fused || boardUnit.el !== card.el) return null;
+  const incomingAtk = card.atk + (card.fx.harmonyAtk ? harmonyBonus : 0);
+  const courtHp = lane === 2 && card.el === 'thorn' ? 2 : 0; // Thorn Court boon
+  const incomingHp = card.hp + courtHp;
+  const atk = Math.max(boardUnit.atk, incomingAtk)
+    + Math.ceil(Math.min(boardUnit.atk, incomingAtk) / 2);
+  const hp = boardUnit.hp + Math.ceil(incomingHp / 2);
+  const maxHp = Math.max(boardUnit.maxHp, incomingHp)
+    + Math.ceil(Math.min(boardUnit.maxHp, incomingHp) / 2);
+  return {
+    name: FUSION_TITLES[card.el],
+    from: [boardUnit.name, card.name],
+    atk, hp: Math.min(hp, maxHp), maxHp,
+    guard: Boolean(boardUnit.guard || card.fx.guard),
+    swift: Boolean(boardUnit.swift || card.fx.swift),
+  };
+}
+
+export function fuseUnits(state, who, lane, card, harmonyBonus = 0) {
+  const side = state[who];
+  const boardUnit = side.board[lane];
+  const preview = fusionPreview(boardUnit, card, lane, harmonyBonus);
+  if (!preview) return null;
+  // The stronger partner lends its face; the other rides as a medallion.
+  const incomingAtk = card.atk + (card.fx.harmonyAtk ? harmonyBonus : 0);
+  const cardLeads = incomingAtk > boardUnit.atk;
+  const fused = {
+    uid: nextUid(),
+    id: cardLeads ? card.id : boardUnit.id,
+    partnerId: cardLeads ? boardUnit.id : card.id,
+    name: preview.name, el: card.el,
+    art: cardLeads ? card.art : boardUnit.art,
+    atk: preview.atk, hp: preview.hp, maxHp: preview.maxHp,
+    ready: preview.swift, guard: preview.guard, swift: preview.swift,
+    fused: true, fusedFrom: preview.from,
+    fusedFromIds: [boardUnit.id, card.id], flash: 'fused',
+  };
+  side.board[lane] = fused;
+  state.fusionCount[who] += 1;
+  state.lastFusion = { who, lane, name: fused.name, from: preview.from, atk: fused.atk, hp: fused.hp };
+  logLine(state, `FUSION! ${preview.from[0]} ✦ ${preview.from[1]} → ${fused.name} ${fused.atk}/${fused.hp}!`);
+  updateCrowns(state);
+  return fused;
+}
+
+// target: { lane } for units (empty court, or fuse onto a same-element ally)
+// and targeted spells, { hero: 'player'|'rival' } for bolts.
 export function playCard(state, who, handIndex, target = {}) {
   const side = state[who];
   const foe = who === 'player' ? state.rival : state.player;
@@ -175,7 +234,9 @@ export function playCard(state, who, handIndex, target = {}) {
   const cardId = side.hand[handIndex];
   const card = cardById(cardId);
   if (!card || !canPlay(state, who, cardId)) return { ok: false, why: 'cannot play' };
-  if (card.kind === 'unit' && (target.lane == null || side.board[target.lane])) {
+  const fusing = card.kind === 'unit' && target.lane != null && Boolean(side.board[target.lane]);
+  if (card.kind === 'unit' && target.lane == null) return { ok: false, why: 'no court chosen' };
+  if (fusing && !fusionPreview(side.board[target.lane], card, target.lane)) {
     return { ok: false, why: 'court occupied' };
   }
   side.hand.splice(handIndex, 1);
@@ -184,12 +245,16 @@ export function playCard(state, who, handIndex, target = {}) {
   const bonus = Math.max(0, chain - 1);
   logLine(state, `${side.name} plays ${card.name}${chain > 1 ? ` — Harmony ×${chain}!` : ''}`);
 
-  if (card.kind === 'unit') {
+  let fusedUnit = null;
+  if (card.kind === 'unit' && fusing) {
+    fusedUnit = fuseUnits(state, who, target.lane, card, bonus);
+  } else if (card.kind === 'unit') {
     const unit = {
       uid: nextUid(), id: card.id, name: card.name, el: card.el, art: card.art,
       atk: card.atk + (card.fx.harmonyAtk ? bonus : 0),
       hp: card.hp, maxHp: card.hp,
-      ready: Boolean(card.fx.swift), guard: Boolean(card.fx.guard), flash: 'born',
+      ready: Boolean(card.fx.swift), guard: Boolean(card.fx.guard),
+      swift: Boolean(card.fx.swift), flash: 'born',
     };
     if (target.lane === 2 && card.el === 'thorn') { unit.hp += 2; unit.maxHp += 2; }
     side.board[target.lane] = unit;
@@ -217,7 +282,7 @@ export function playCard(state, who, handIndex, target = {}) {
   if (fx.buffAll) for (const u of side.board) if (u) { u.atk += fx.buffAll; u.hp += fx.buffAll; u.maxHp += fx.buffAll; u.flash = 'buffed'; }
   updateCrowns(state);
   checkEnd(state);
-  return { ok: true, chain };
+  return { ok: true, chain, fused: Boolean(fusedUnit), fusion: fusedUnit };
 }
 
 // A ready unit strikes across its court: the opposing unit, or the hero
@@ -291,7 +356,7 @@ export function computeIntent(state) {
   // Heaviest card the rival could afford next dawn (lanterns grow by one).
   const nextLanterns = Math.min(9, rival.maxLanterns + 1 + rival.ramp);
   const playable = rival.hand.map(cardById).filter((c) => c && c.cost <= nextLanterns)
-    .filter((c) => c.kind !== 'unit' || rival.board.some((u) => !u))
+    .filter((c) => c.kind !== 'unit' || rival.board.some((u) => !u || fusionPreview(u, c)))
     .sort((a, b) => b.cost - a.cost)[0];
   const play = playable ? {
     kind: 'play', cardId: playable.id, cardName: playable.name, cost: playable.cost,
@@ -334,8 +399,8 @@ function executeIntent(state, skill) {
       const card = cardById(intent.cardId);
       let target = {};
       if (card.kind === 'unit') {
-        const empty = [0, 1, 2].filter((lane) => !state.rival.board[lane]);
-        target.lane = empty.find((lane) => lane === { ember: 0, tide: 1, thorn: 2 }[card.el]) ?? empty[0];
+        target.lane = rivalUnitLane(state, card);
+        if (target.lane == null) return false;
       } else if (card.fx.bolt || card.fx.boltUnit) {
         const threats = [0, 1, 2].filter((lane) => state.player.board[lane]);
         if (threats.length && (card.fx.boltUnit || state.rng() < skill + 0.2)) {
@@ -356,11 +421,39 @@ function executeIntent(state, skill) {
   return false;
 }
 
-// The rival AI: chain its element for Harmony, fill courts, remove threats,
-// then strike. Skill scales how often it takes the greedy best line.
+// Where the rival puts a unit: its home court if empty, any empty court,
+// otherwise a same-element ally it can fuse onto.
+function rivalUnitLane(state, card) {
+  const board = state.rival.board;
+  const empty = [0, 1, 2].filter((lane) => !board[lane]);
+  const home = empty.find((lane) => lane === { ember: 0, tide: 1, thorn: 2 }[card.el]);
+  if (home != null) return home;
+  if (empty.length) return empty[0];
+  const fuseLane = [0, 1, 2].find((lane) => fusionPreview(board[lane], card, lane));
+  return fuseLane ?? null;
+}
+
+// The rival AI: fuse when a same-element pair begs for it, chain its element
+// for Harmony, fill courts, remove threats, then strike. Skill scales how
+// often it takes the greedy best line.
 export function rivalTakeTurn(state, skill = 0.5) {
   const rival = state.rival;
   executeIntent(state, skill);
+  // Lantern Fusion: the rival merges its best same-element pair once a turn.
+  if (state.phase === 'play' && state.rng() < skill + 0.3) {
+    let bestFusion = null;
+    rival.hand.forEach((id, i) => {
+      const card = cardById(id);
+      if (!card || !canPlay(state, 'rival', id)) return;
+      for (let lane = 0; lane < 3; lane++) {
+        const preview = fusionPreview(rival.board[lane], card, lane);
+        if (preview && (!bestFusion || preview.atk + preview.hp > bestFusion.power)) {
+          bestFusion = { i, lane, power: preview.atk + preview.hp };
+        }
+      }
+    });
+    if (bestFusion) playCard(state, 'rival', bestFusion.i, { lane: bestFusion.lane });
+  }
   let guard = 0;
   while (state.phase === 'play' && guard++ < 12) {
     const playable = rival.hand
@@ -376,8 +469,8 @@ export function rivalTakeTurn(state, skill = 0.5) {
     const card = pick.card;
     let target = {};
     if (card.kind === 'unit') {
-      const empty = [0, 1, 2].filter((lane) => !rival.board[lane]);
-      target.lane = empty.find((lane) => lane === { ember: 0, tide: 1, thorn: 2 }[card.el]) ?? empty[0];
+      target.lane = rivalUnitLane(state, card);
+      if (target.lane == null) break;
     } else if (card.fx.bolt || card.fx.boltUnit) {
       const threats = [0, 1, 2].filter((lane) => state.player.board[lane]);
       if (threats.length && (card.fx.boltUnit || state.rng() < skill + 0.2)) {

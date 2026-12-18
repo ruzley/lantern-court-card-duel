@@ -48,4 +48,5 @@ export const sfx = {
   win() { [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, { dur: 0.42, gain: 0.12, delay: i * 0.13 })); },
   lose() { [392, 329.63, 261.63, 196].forEach((f, i) => tone(f, { type: 'sine', dur: 0.5, gain: 0.11, delay: i * 0.17 })); },
   draft() { tone(783.99, { dur: 0.25, gain: 0.1 }); tone(1174.66, { dur: 0.35, gain: 0.09, delay: 0.08 }); },
+  fusion() { [523.25, 659.25, 880, 1318.5].forEach((f, i) => tone(f, { dur: 0.34, gain: 0.13, delay: i * 0.07 })); tone(2093, { dur: 0.4, gain: 0.06, delay: 0.3 }); },
 };
