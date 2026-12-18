@@ -5,7 +5,8 @@
 [![reward](https://make.fun/badge/best-card-game-20261218-0000/ruzley/lantern-court-card-duel/reward.svg)](https://make.fun/c/best-card-game-20261218-0000)
 
 An original, fully offline card-duelling game for the desktop browser, built for the
-[make.fun "Make the best card game" bounty](https://make.fun/c/best-card-game-20261218-0000).
+[make.fun "Make the best card game" bounty](https://make.fun/bounty/best-card-game-20261218-0000)
+([competition page](https://make.fun/c/best-card-game-20261218-0000)).
 
 Eight rivals hold the steps of a night court strung with paper lanterns. You are the Guest
 Duelist: climb from Pip the Lamplighter to the Lantern Sovereign, one duel at a time.
