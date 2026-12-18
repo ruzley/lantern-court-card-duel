@@ -2,7 +2,7 @@
 // crowns, combat and the rival AI. Pure state transitions — rendering lives
 // in render.js, input in main.js, so every rule here is unit-testable.
 
-import { CARD_POOL, RIVALS, STARTER_DECK, cardById } from './cards.js';
+import { CARD_POOL, COURTS, RIVALS, STARTER_DECK, cardById } from './cards.js';
 
 let uidCounter = 1;
 export const nextUid = () => uidCounter++;
@@ -56,7 +56,7 @@ export function newDuel({ rivalIndex = 0, difficulty = 'court', playerDeck = STA
     player: freshSide('You, the Guest Duelist', 30, playerDeck, rng),
     rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng),
     harmony: { chain: 0, lastEl: null, best: 0 },
-    log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null],
+    log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null], intent: null,
   };
   drawCards(state, state.player, 5);
   drawCards(state, state.rival, 5);
@@ -94,6 +94,10 @@ export function beginTurn(state, who) {
   state.harmony = { chain: 0, lastEl: null, best: state.harmony.best };
   if (state.round > 1 || who === 'rival') drawCards(state, side, 1);
   updateCrowns(state);
+  // Telegraph: at the start of the player's turn the rival's next move is
+  // declared openly, so the player can answer it (kill the striker, raise a
+  // Guard, heal past lethal). rivalTakeTurn executes it first if it can.
+  if (who === 'player' && state.phase === 'play') state.intent = computeIntent(state);
 }
 
 export function updateCrowns(state) {
@@ -260,10 +264,103 @@ export function endTurn(state) {
   }
 }
 
+
+// ---- Rival intent (telegraphed next move) ----
+// Decided from the real board/hand at the start of the player's turn and
+// executed first on the rival's turn unless the player foils it.
+export function computeIntent(state) {
+  const rival = state.rival;
+  const player = state.player;
+  const guardLane = player.board.findIndex((u) => u && u.guard);
+  // Strongest strike available next turn (units ready again at rival dawn).
+  let strike = null;
+  for (let lane = 0; lane < 3; lane++) {
+    const unit = rival.board[lane];
+    if (!unit) continue;
+    const power = unit.atk + (lane === 0 && unit.el === 'ember' ? 1 : 0);
+    const hitsHero = !player.board[lane] && guardLane < 0;
+    const lethal = hitsHero && power >= player.hp + player.shield;
+    const score = power + (hitsHero ? 3 : 0) + (lethal ? 100 : 0);
+    if (!strike || score > strike.score) {
+      strike = {
+        kind: 'strike', lane, uid: unit.uid, unitName: unit.name, power, hitsHero, lethal, score,
+        text: `${unit.name} will strike the ${COURTS[lane].name} for ${power}${hitsHero ? ' — straight at you!' : ''}`,
+      };
+    }
+  }
+  // Heaviest card the rival could afford next dawn (lanterns grow by one).
+  const nextLanterns = Math.min(9, rival.maxLanterns + 1 + rival.ramp);
+  const playable = rival.hand.map(cardById).filter((c) => c && c.cost <= nextLanterns)
+    .filter((c) => c.kind !== 'unit' || rival.board.some((u) => !u))
+    .sort((a, b) => b.cost - a.cost)[0];
+  const play = playable ? {
+    kind: 'play', cardId: playable.id, cardName: playable.name, cost: playable.cost,
+    text: `${rival.name.split(' ')[0]} is preparing ${playable.name} (${playable.cost} lanterns)`,
+  } : null;
+  // A real strike (or lethal) is telegraphed over a card; otherwise the
+  // coming card is the threat worth answering.
+  if (strike && (strike.lethal || strike.power >= 4 || !play)) return strike;
+  if (play) return play;
+  if (strike) return strike;
+  return { kind: 'gather', text: `${rival.name.split(' ')[0]} gathers lanterns and watches you` };
+}
+
+export function intentFoiled(state) {
+  const intent = state.intent;
+  if (!intent) return false;
+  if (intent.kind === 'strike') return state.rival.board[intent.lane]?.uid !== intent.uid;
+  if (intent.kind === 'play') return !state.rival.hand.includes(intent.cardId);
+  return false;
+}
+
+// Execute the telegraphed move first; returns true if it went ahead.
+function executeIntent(state, skill) {
+  const intent = state.intent;
+  state.intent = null;
+  if (!intent || intent.kind === 'gather' || state.phase !== 'play') return false;
+  if (intent.kind === 'strike') {
+    const unit = state.rival.board[intent.lane];
+    if (unit && unit.uid === intent.uid && unit.ready) {
+      logLine(state, `As telegraphed: ${intent.unitName} strikes!`);
+      unitStrike(state, 'rival', intent.lane);
+      return true;
+    }
+    logLine(state, `The telegraphed strike is foiled — ${intent.unitName} is gone.`);
+    return false;
+  }
+  if (intent.kind === 'play') {
+    const idx = state.rival.hand.indexOf(intent.cardId);
+    if (idx >= 0 && canPlay(state, 'rival', intent.cardId)) {
+      const card = cardById(intent.cardId);
+      let target = {};
+      if (card.kind === 'unit') {
+        const empty = [0, 1, 2].filter((lane) => !state.rival.board[lane]);
+        target.lane = empty.find((lane) => lane === { ember: 0, tide: 1, thorn: 2 }[card.el]) ?? empty[0];
+      } else if (card.fx.bolt || card.fx.boltUnit) {
+        const threats = [0, 1, 2].filter((lane) => state.player.board[lane]);
+        if (threats.length && (card.fx.boltUnit || state.rng() < skill + 0.2)) {
+          target.lane = threats.sort((a, b) => state.player.board[b].atk - state.player.board[a].atk)[0];
+        } else target.hero = 'player';
+      } else if (card.fx.buff) {
+        const mine = [0, 1, 2].filter((lane) => state.rival.board[lane]);
+        if (!mine.length) return false;
+        target.lane = mine[0];
+      }
+      logLine(state, `As telegraphed: ${intent.cardName} arrives!`);
+      playCard(state, 'rival', idx, target);
+      return true;
+    }
+    logLine(state, `The prepared ${intent.cardName} never comes — intent foiled.`);
+    return false;
+  }
+  return false;
+}
+
 // The rival AI: chain its element for Harmony, fill courts, remove threats,
 // then strike. Skill scales how often it takes the greedy best line.
 export function rivalTakeTurn(state, skill = 0.5) {
   const rival = state.rival;
+  executeIntent(state, skill);
   let guard = 0;
   while (state.phase === 'play' && guard++ < 12) {
     const playable = rival.hand

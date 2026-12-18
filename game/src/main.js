@@ -4,8 +4,9 @@
 
 import { RIVALS, STARTER_DECK, cardById } from './cards.js';
 import {
-  beginTurn, canPlay, crownCount, draftChoices, endTurn, logLine, newDuel,
-  playCard, rivalTakeTurn, unitStrike, updateCrowns,
+  beginTurn, canPlay, computeIntent, crownCount, draftChoices, endTurn,
+  intentFoiled, logLine, newDuel, playCard, rivalTakeTurn, unitStrike,
+  updateCrowns,
 } from './engine.js';
 import { defeatHtml, duelHtml, titleHtml, victoryHtml } from './render.js';
 import { isMuted, setMuted, sfx } from './audio.js';
@@ -40,7 +41,7 @@ let screen = 'title';
 let difficulty = 'court';
 let state = null;
 let draftIds = [];
-const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false };
+const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false, strikeFx: null };
 
 function defaultHint() {
   if (!state) return '';
@@ -195,9 +196,12 @@ stage.addEventListener('click', (event) => {
     const lane = Number(el.dataset.lane);
     if (ui.selected != null && ui.targetLanes.includes(`mine:${lane}`)) clickSlot('mine', lane);
     else if (state.player.board[lane]?.ready) {
+      const unit = state.player.board[lane];
+      ui.strikeFx = { lane, fromPlayer: true, dmg: unit.atk + (lane === 0 && unit.el === 'ember' ? 1 : 0) };
       unitStrike(state, 'player', lane);
       sfx.strike();
       afterAction();
+      setTimeout(() => { ui.strikeFx = null; if (screen === 'duel') render(); }, 950);
     }
   } else if (el.dataset.unit === 'theirs' && screen === 'duel') {
     clickSlot('theirs', Number(el.dataset.lane));
@@ -240,8 +244,10 @@ function shotDuel() {
     'Three crowns at dawn — the court draws you a card and mends 2.',
   ];
   updateCrowns(state);
+  state.intent = computeIntent(state); // Ash Stag telegraphs its strike back
   ui.selected = 1;
   ui.targetLanes = ['mine:2'];
+  ui.strikeFx = { lane: 0, fromPlayer: true, dmg: 6 };
   ui.hint = '<b>Ember Dancer</b> selected — click the glowing Thorn Court.<br>Harmony ×3 makes her a <b>6/3</b> on arrival.';
   screen = 'duel';
   render();
@@ -340,6 +346,38 @@ function runSelfTest() {
   check('lethal spell wins the duel', w.phase === 'won' && w.score > 0);
   check('draft offers 3 distinct cards', new Set(draftChoices(w)).size === 3);
   check('all 8 rivals defined', RIVALS.length === 8);
+  // Rival intent: telegraphed, executed, and foilable
+  const t = newDuel({ rivalIndex: 3, seed: 31 });
+  check('intent telegraphed at player turn start', Boolean(t.intent?.text));
+  t.rival.board = [unitAt('ash-stag', 4, 5, false, true), null, null];
+  t.player.board = [unitAt('harbour-turtle', 2, 8, false, true), null, null];
+  t.intent = computeIntent(t);
+  check('strike intent names unit, court and power',
+    t.intent.kind === 'strike' && t.intent.lane === 0 && t.intent.power === 5);
+  endTurn(t);
+  rivalTakeTurn(t, 0.9);
+  check('telegraphed strike is executed first',
+    t.log.some((l) => l.includes('As telegraphed')) && (t.player.board[0]?.hp ?? 0) <= 3);
+  const fo = newDuel({ rivalIndex: 3, seed: 32 });
+  fo.rival.board = [unitAt('ash-stag', 4, 5, false, true), null, null];
+  fo.player.board = [unitAt('harbour-turtle', 2, 8, false, true), null, null];
+  fo.intent = computeIntent(fo);
+  fo.rival.board[0] = null; // player removes the striker during their turn
+  check('removing the striker foils the intent', intentFoiled(fo));
+  endTurn(fo);
+  rivalTakeTurn(fo, 0.9);
+  check('foiled intent deals no strike damage', fo.player.board[0]?.hp === 8);
+  const pl = newDuel({ rivalIndex: 3, seed: 33 });
+  pl.rival.board = [unitAt('koi-squire', 1, 3, false), null, null];
+  pl.rival.hand = ['pyre-serpent'];
+  pl.rival.maxLanterns = 6;
+  pl.intent = computeIntent(pl);
+  check('heavy card is telegraphed as play intent',
+    pl.intent.kind === 'play' && pl.intent.cardId === 'pyre-serpent');
+  endTurn(pl);
+  rivalTakeTurn(pl, 0.9);
+  check('telegraphed card is played on the rival turn',
+    pl.rival.board.some((u) => u?.id === 'pyre-serpent'));
   const passed = results.filter((r) => r.startsWith('PASS')).length;
   const report = `LANTERN COURT SELF-TEST: ${passed}/${results.length} passed\n${results.join('\n')}`;
   console.log(report);

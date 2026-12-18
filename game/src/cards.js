@@ -56,14 +56,14 @@ export const STARTER_DECK = [
 
 // Eight rivals of the night court, weakest to the Lantern Sovereign.
 export const RIVALS = [
-  { name: 'Pip the Lamplighter', title: 'Keeper of the First Step', el: 'thorn', hp: 24, skill: 0.25, hue: '#ffc857', symbol: '◆', taunt: 'Mind the steps, duelist. The lanterns bite.' },
-  { name: 'Sister Brine', title: 'Voice of the Harbour Bell', el: 'tide', hp: 26, skill: 0.35, hue: '#2fd4c4', symbol: '●', taunt: 'The tide always collects what it is owed.' },
-  { name: 'Captain Cinder', title: 'Master of the Ember Court', el: 'ember', hp: 28, skill: 0.45, hue: '#ff7a59', symbol: '▲', taunt: 'Play fast. I burn faster.' },
-  { name: 'Mira of the Tide Court', title: 'Reader of Drowned Letters', el: 'tide', hp: 30, skill: 0.55, hue: '#57b8ff', symbol: '●', taunt: 'I have read your hand in the harbour water.' },
-  { name: 'Old Man Briar', title: 'Gardener of the Ninth Hedge', el: 'thorn', hp: 32, skill: 0.62, hue: '#9be15d', symbol: '◆', taunt: 'Everything here grows teeth, eventually.' },
-  { name: 'The Ash Twins', title: 'Two Flames, One Shadow', el: 'ember', hp: 34, skill: 0.7, hue: '#ff5d8f', symbol: '▲', taunt: 'We finish each other\u2019s duels.' },
-  { name: 'Admiral Moonwhale', title: 'Sovereign of the Still Sea', el: 'tide', hp: 36, skill: 0.8, hue: '#8f7bff', symbol: '●', taunt: 'The sea does not hurry. Neither do I.' },
-  { name: 'The Lantern Sovereign', title: 'Ruler of the Nine Lanterns', el: 'ember', hp: 40, skill: 0.92, hue: '#ffd166', symbol: '✦', taunt: 'Nine lanterns burn for me. None for you.' },
+  { name: 'Pip the Lamplighter', title: 'Keeper of the First Step', el: 'thorn', hp: 24, skill: 0.25, hue: '#ffc857', symbol: '◆', look: 'lamplighter', taunt: 'Mind the steps, duelist. The lanterns bite.' },
+  { name: 'Sister Brine', title: 'Voice of the Harbour Bell', el: 'tide', hp: 26, skill: 0.35, hue: '#2fd4c4', symbol: '●', look: 'brine', taunt: 'The tide always collects what it is owed.' },
+  { name: 'Captain Cinder', title: 'Master of the Ember Court', el: 'ember', hp: 28, skill: 0.45, hue: '#ff7a59', symbol: '▲', look: 'cinder', taunt: 'Play fast. I burn faster.' },
+  { name: 'Mira of the Tide Court', title: 'Reader of Drowned Letters', el: 'tide', hp: 30, skill: 0.55, hue: '#57b8ff', symbol: '●', look: 'mira', taunt: 'I have read your hand in the harbour water.' },
+  { name: 'Old Man Briar', title: 'Gardener of the Ninth Hedge', el: 'thorn', hp: 32, skill: 0.62, hue: '#9be15d', symbol: '◆', look: 'briar', taunt: 'Everything here grows teeth, eventually.' },
+  { name: 'The Ash Twins', title: 'Two Flames, One Shadow', el: 'ember', hp: 34, skill: 0.7, hue: '#ff5d8f', symbol: '▲', look: 'twins', taunt: 'We finish each other\u2019s duels.' },
+  { name: 'Admiral Moonwhale', title: 'Sovereign of the Still Sea', el: 'tide', hp: 36, skill: 0.8, hue: '#8f7bff', symbol: '●', look: 'admiral', taunt: 'The sea does not hurry. Neither do I.' },
+  { name: 'The Lantern Sovereign', title: 'Ruler of the Nine Lanterns', el: 'ember', hp: 40, skill: 0.92, hue: '#ffd166', symbol: '✦', look: 'sovereign', taunt: 'Nine lanterns burn for me. None for you.' },
 ];
 
 export const DIFFICULTIES = {

@@ -3,7 +3,7 @@
 
 import { COURTS, ELEMENTS, RIVALS, cardById } from './cards.js';
 import { cardArt, courtBackdrop, heroMedallion, lanternSvg } from './art.js';
-import { crownCount, starsFor } from './engine.js';
+import { crownCount, intentFoiled, starsFor } from './engine.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const elVars = (el) => `--el:${ELEMENTS[el].color};--el-glow:${ELEMENTS[el].glow}`;
@@ -26,12 +26,12 @@ export function cardHtml(cardId, { seed = 1, extraClass = '', keyHint = null, da
   </button>`;
 }
 
-function unitHtml(unit, { mine, targetable }) {
+function unitHtml(unit, { mine, targetable, intentHere = false }) {
   const el = ELEMENTS[unit.el];
   const keywords = unit.guard ? '🛡 Guard' : `${el.glyph} ${el.name}`;
   const tag = mine
     ? (unit.ready ? '<span class="ready-tag">⚔ Strike!</span>' : '<span class="wake-tag">waking…</span>')
-    : '';
+    : (intentHere ? '<span class="intent-tag">⚠ will strike</span>' : '');
   return `<button type="button" class="unit ${mine && unit.ready ? 'ready' : ''} ${mine && !unit.ready ? 'sleeping' : ''} ${unit.flash ? `flash-${unit.flash}` : ''}"
       style="${elVars(unit.el)}" data-unit="${mine ? 'mine' : 'theirs'}" data-lane="${unit.lane}"
       aria-label="${esc(unit.name)}, attack ${unit.atk}, health ${unit.hp}">
@@ -47,14 +47,49 @@ function unitHtml(unit, { mine, targetable }) {
 function heroChip(side, rival, isRival) {
   const pct = Math.max(0, Math.min(100, (side.hp / side.maxHp) * 100));
   const medallion = isRival
-    ? heroMedallion(rival, 84)
-    : heroMedallion({ name: 'Guest', hue: '#ffc857', symbol: '✦' }, 62);
+    ? heroMedallion(rival, 82)
+    : heroMedallion({ name: 'Guest', hue: '#ffc857', symbol: '✦', look: 'guest' }, 66);
   return `<div class="hero-chip">${medallion}
-    <div class="who"><b>${esc(side.name)}</b>
-      <span>${isRival ? esc(rival.title) : 'Guest Duelist of the Night Court'}</span>
-      <div class="hp-bar"><div class="hp-fill" style="width:${pct}%"></div>
-        <em><span class="hp-heart">♥</span> ${Math.max(0, side.hp)} / ${side.maxHp}${side.shield ? ` &nbsp;<span class="shield-badge">🛡 ${side.shield}</span>` : ''}</em></div>
+    <div class="who"><b>${isRival ? esc(side.name) : 'Guest Duelist'}</b>
+      <span>${isRival ? esc(rival.title) : 'You, of the Night Court'}</span>
+      <div class="hp-row"><span class="hp-big"><span class="hp-heart">♥</span>${Math.max(0, side.hp)}</span>
+        <div class="hp-bar"><div class="hp-fill" style="width:${pct}%"></div>
+          <em>${Math.max(0, side.hp)} / ${side.maxHp}${side.shield ? ` &nbsp;<span class="shield-badge">🛡 ${side.shield}</span>` : ''}</em></div>
+      </div>
     </div></div>`;
+}
+
+function intentBox(state) {
+  const intent = state.intent;
+  if (!intent || state.phase !== 'play') return '';
+  const foiled = intentFoiled(state);
+  const icon = intent.kind === 'strike' ? '⚔' : intent.kind === 'play' ? '🃏' : '🏮';
+  return `<div class="intent-box ${foiled ? 'foiled' : ''}">
+    <div class="i-label">⚠ RIVAL INTENT — NEXT TURN</div>
+    <div class="i-text">${icon} ${esc(intent.text)}${intent.lethal ? ' <b class="lethal">LETHAL!</b>' : ''}</div>
+    <div class="i-sub">${foiled ? '✓ Foiled — well played, duelist.'
+      : 'Answer it now: remove the striker, raise a Guard, or mend.'}</div>
+  </div>`;
+}
+
+// One dramatic, readable moment: a curved strike arrow from the attacker's
+// court to its target with a damage burst. Set by main.js on every strike
+// (and staged in the ?shot=duel state); coordinates are lane percentages.
+function strikeFxHtml(ui) {
+  const fx = ui.strikeFx;
+  if (!fx) return '';
+  const x = ((fx.lane + 0.5) / 3) * 100;
+  const yFrom = fx.fromPlayer ? 71 : 29;
+  const yTo = fx.fromPlayer ? 21 : 79;
+  const bend = fx.lane === 1 ? 9 : fx.lane === 0 ? 13 : -13;
+  return `<svg class="strike-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <defs><marker id="fx-arrow" markerWidth="5" markerHeight="5" refX="3" refY="2.5" orient="auto">
+      <path d="M0 0 L5 2.5 L0 5Z" fill="#ffd166"/></marker></defs>
+    <path d="M${x} ${yFrom} Q${x + bend} 50 ${x} ${yTo + (fx.fromPlayer ? 8 : -8)}"
+      fill="none" stroke="#ffd166" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round"
+      marker-end="url(#fx-arrow)" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <div class="dmg-burst" style="left:${x}%;top:${yTo}%">−${fx.dmg}</div>`;
 }
 
 export function duelHtml(state, ui) {
@@ -65,11 +100,17 @@ export function duelHtml(state, ui) {
     const crown = state.crowns[lane];
     const crownMark = crown === 'player' ? '<span class="crown" title="You hold this crown">♛</span>'
       : crown === 'rival' ? '<span class="crown" title="Rival holds this crown" style="color:#ff9db0">♛</span>' : '';
+    const intent = state.intent;
     const slot = (side, mine) => {
       const unit = side.board[lane];
       const targetable = ui.targetLanes?.includes(`${mine ? 'mine' : 'theirs'}:${lane}`);
-      if (unit) return `<div class="slot ${targetable ? 'targetable' : ''}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">${unitHtml({ ...unit, lane }, { mine, targetable })}</div>`;
-      return `<div class="slot ${targetable ? 'targetable' : ''}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">
+      const intentHere = !mine && intent?.kind === 'strike' && intent.lane === lane
+        && unit?.uid === intent.uid;
+      const intentTarget = mine && intent?.kind === 'strike' && intent.lane === lane
+        && state.rival.board[lane]?.uid === intent.uid;
+      const cls = `slot ${targetable ? 'targetable' : ''} ${intentTarget ? 'intent-target' : ''}`;
+      if (unit) return `<div class="${cls}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">${unitHtml({ ...unit, lane }, { mine, targetable, intentHere })}</div>`;
+      return `<div class="${cls}" data-slot="${mine ? 'mine' : 'theirs'}" data-lane="${lane}">
         <span class="empty-note">${targetable ? '✦ place here ✦' : mine ? 'your court stands empty' : 'no defender'}</span></div>`;
     };
     return `<div class="court">
@@ -114,7 +155,10 @@ export function duelHtml(state, ui) {
       <div class="opp-hand" aria-label="Rival hand, ${r.hand.length} cards">${oppBacks}</div>
       <div class="top-actions">
         <div class="round-chip panel">Round ${state.round} · Duel ${state.rivalIndex + 1} of 8</div>
-        <button class="ghost-btn" data-action="mute">${ui.muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
+        <div class="top-btn-row">
+          <button class="ghost-btn" data-action="mute">${ui.muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
+          <button class="ghost-btn" data-action="concede">Concede</button>
+        </div>
       </div>
     </div>
     <div class="arena">
@@ -130,27 +174,24 @@ export function duelHtml(state, ui) {
           <div class="crown-row">${crowns}</div>
           <div style="font-size:13px;color:#cfc3f5;margin-top:5px">Hold all three at dawn: draw + mend 2.</div>
         </div>
-        <div>
+        <div class="log-wrap">
           <h3>📜 Duel Log</h3>
-          <div class="log">${state.log.slice(0, 5).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+          <div class="log">${state.log.slice(0, 4).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
         </div>
       </aside>
-      <div class="courts">${courts}</div>
+      <div class="courts">${courts}${strikeFxHtml(ui)}</div>
       <aside class="rail panel">
-        <div class="harmony-box">
+        <div class="harmony-box ${harmony.chain >= 3 ? 'flare' : ''}">
           <div class="h-label">✦ HARMONY ✦</div>
           <div class="h-big">×${Math.max(1, harmony.chain)}</div>
           <div class="h-sub">${harmonyText}</div>
         </div>
+        ${intentBox(state)}
         <div class="hint">${ui.hint}</div>
         <button id="end-turn" class="gold-btn" data-action="end-turn" ${state.turn !== 'player' ? 'disabled' : ''}>
           ${state.turn === 'player' ? '🏮 End Turn' : 'Rival is duelling…'}
           <small>Enter ↵ · ready units strike first</small>
         </button>
-        <button class="ghost-btn" data-action="concede">Concede duel</button>
-        <div style="font-size:13px;color:#9d92c9;text-align:center;line-height:1.5">
-          Keys 1–8 pick a card · click a glowing court to play<br>click a ready unit to strike across
-        </div>
       </aside>
     </div>
     <div class="hand-row">
@@ -170,7 +211,7 @@ export function titleHtml(campaign, ui) {
     return `<button type="button" class="rival-row ${cleared ? 'cleared' : ''} ${next ? 'next' : ''}"
         data-rival="${i}" ${locked ? 'disabled' : ''}>
       <span class="step">STEP ${i + 1}</span>
-      ${heroMedallion(rival, 52)}
+      ${heroMedallion(rival, 56)}
       <span><b>${esc(rival.name)}</b><span>${esc(rival.title)} · ♥ ${rival.hp}</span></span>
       <span class="state">${cleared ? '✓ Lit' : next ? '▶ Duel now' : '🔒 Dark'}
         <small>${ELEMENTS[rival.el].glyph} ${ELEMENTS[rival.el].name} court</small></span>
@@ -211,6 +252,7 @@ export function victoryHtml(state, draftIds, campaign) {
   return `${courtBackdrop()}
   <div class="screen end-screen">
     <div class="end-word">VICTORY</div>
+    <div class="end-portrait">${heroMedallion(rival, 92)}<span class="bowed">✓ bows to you</span></div>
     <div class="stars">${starRow}</div>
     <p class="end-sub">${finalWin
       ? 'The Lantern Sovereign bows. All nine lanterns burn for you, Guest Duelist — the night court is yours.'
@@ -233,6 +275,7 @@ export function defeatHtml(state, campaign) {
   return `${courtBackdrop()}
   <div class="screen end-screen">
     <div class="end-word defeat">DEFEAT</div>
+    <div class="end-portrait">${heroMedallion(rival, 92)}<span class="bowed dark">still holds the court</span></div>
     <p class="end-sub">${esc(rival.name)} extinguishes your last lantern.
       “${esc(rival.taunt)}”<br>The court keeps your deck — climb again, duelist.</p>
     <div class="end-stats">
@@ -242,9 +285,9 @@ export function defeatHtml(state, campaign) {
       <div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>
     </div>
     <div class="panel" style="padding:16px 26px;max-width:760px;font-size:16.5px;line-height:1.5">
-      <b style="color:#ffd166">Court wisdom:</b> save matching elements to build Harmony before
-      casting Spark Rite, park a Guard in the court you cannot defend, and strike the hero
-      only when no Guard stands — every crown at dawn is a card and a mend.
+      <b style="color:#ffd166">Court wisdom:</b> read the <b>Rival Intent</b> banner every turn and
+      foil it — remove the telegraphed striker or park a Guard in its court. Save matching
+      elements to build Harmony before casting Spark Rite; every crown at dawn is a card and a mend.
     </div>
     <div class="end-actions">
       <button class="gold-btn" data-action="retry">🏮 Duel Again</button>

@@ -1,89 +1,418 @@
-// Procedural card art: every illustration is an inline SVG scene drawn from
-// the card's element and creature kind — no image files, no network.
+// Procedural card art v2: every illustration is an inline SVG scene drawn
+// from the card's element and creature kind — no image files, no network.
+// Creatures are bold, coloured and readable at card size: a halo moon behind
+// the subject, layered scenery per element, rim-lit bodies, glowing eyes.
 
 import { ELEMENTS } from './cards.js';
 
 const SKIES = {
-  ember: ['#3a1030', '#8f2d1d', '#ff7a59'],
-  tide: ['#06283d', '#0c5a63', '#2fd4c4'],
-  thorn: ['#1d2b12', '#5c4a10', '#ffc857'],
+  ember: ['#2a0f2e', '#7a1e2b', '#e85d3c'],
+  tide: ['#04263b', '#0a5a6e', '#1fa8a0'],
+  thorn: ['#14260f', '#46580f', '#c98f1f'],
 };
+const HALO = { ember: '#ffd166', tide: '#d8fbff', thorn: '#ffe9a8' };
 
-// Stylised creature silhouettes, drawn in a 100x74 box.
+// Glowing eye: bright iris, dark pupil, white spark.
+const eye = (x, y, r = 2.7, iris = '#ffd166') =>
+  `<circle cx="${x}" cy="${y}" r="${r}" fill="${iris}"/><circle cx="${x}" cy="${y}" r="${r * 0.45}" fill="#1b1030"/><circle cx="${x - r * 0.3}" cy="${y - r * 0.35}" r="${r * 0.28}" fill="#fff"/>`;
+
+// Creature illustrations in a 100x74 box. Flat vivid shapes, dark outline
+// (set on the wrapping group), cream highlights, element-coloured accents.
 const CREATURES = {
-  fox: '<path d="M18 58 Q30 34 52 36 L78 26 L70 40 Q84 44 80 56 Q60 66 40 62 L24 68 Z"/><path d="M20 56 Q6 62 10 44 Q22 46 26 54Z"/><circle cx="66" cy="38" r="2.4" fill="#fff7e0"/>',
-  moth: '<ellipse cx="34" cy="36" rx="24" ry="14" transform="rotate(-24 34 36)"/><ellipse cx="68" cy="36" rx="24" ry="14" transform="rotate(24 68 36)"/><ellipse cx="51" cy="44" rx="6" ry="16"/><circle cx="51" cy="26" r="6"/><path d="M47 22 Q40 10 32 10 M55 22 Q62 10 70 10" stroke-width="2.4" fill="none"/>',
-  dancer: '<circle cx="50" cy="18" r="7"/><path d="M50 25 Q38 40 44 52 L30 68 Q50 60 70 68 L56 50 Q64 38 50 25Z"/><path d="M44 34 Q26 28 20 16 M56 34 Q74 28 80 16" stroke-width="4" fill="none" stroke-linecap="round"/>',
-  stag: '<path d="M28 62 L34 42 Q52 32 68 40 L82 34 L78 46 Q70 56 56 56 L58 66 L50 66 L46 57 L36 66 L30 66Z"/><path d="M76 36 Q74 20 62 12 M76 36 Q84 22 92 18 M70 24 L60 22 M82 26 L90 28" stroke-width="3.4" fill="none" stroke-linecap="round"/>',
-  serpent: '<path d="M12 60 Q34 38 52 52 Q70 66 84 44 Q90 34 80 28 L92 22 L88 38 Q96 52 78 64 Q56 76 36 64 Q20 56 12 60Z"/><circle cx="82" cy="34" r="2.4" fill="#fff7e0"/>',
-  dragon: '<path d="M16 62 Q30 40 52 42 L76 30 L70 44 Q86 50 78 62 Q54 70 34 66Z"/><path d="M40 42 Q26 18 8 14 Q22 34 30 46Z"/><path d="M58 40 Q58 14 74 6 Q72 30 66 44Z"/><circle cx="68" cy="38" r="2.4" fill="#fff7e0"/>',
-  koi: '<path d="M14 44 Q38 24 64 34 L86 22 L80 42 L88 58 L62 50 Q36 62 14 44Z"/><circle cx="30" cy="40" r="2.6" fill="#fff7e0"/><path d="M44 34 Q50 44 44 54" stroke-width="2.4" fill="none"/>',
-  crane: '<path d="M30 60 Q36 40 54 38 L78 30 L72 42 Q58 50 44 50 L46 66 L40 66 L36 52Z"/><path d="M44 42 Q30 22 12 20 Q28 36 36 48Z"/><circle cx="70" cy="36" r="2.2" fill="#fff7e0"/>',
-  oracle: '<circle cx="50" cy="20" r="8"/><path d="M36 66 Q38 34 50 30 Q62 34 64 66Z"/><circle cx="50" cy="46" r="9" fill="none" stroke-width="3"/><path d="M50 40 L53 46 L50 52 L47 46Z" fill="#fff7e0"/>',
-  turtle: '<path d="M16 56 Q20 34 50 32 Q80 34 84 56 Q50 64 16 56Z"/><circle cx="88" cy="48" r="7"/><path d="M30 40 L44 52 M52 36 L58 54 M70 40 L62 54" stroke-width="2.4" fill="none"/><path d="M26 60 L22 68 M72 60 L76 68" stroke-width="4" stroke-linecap="round"/>',
-  whale: '<path d="M8 44 Q30 22 62 28 L90 16 L84 38 Q88 56 64 60 Q30 64 8 44Z"/><circle cx="26" cy="42" r="2.6" fill="#fff7e0"/><path d="M44 58 Q50 68 62 66 Q54 58 44 58Z"/>',
-  sprite: '<circle cx="50" cy="26" r="8"/><path d="M50 34 L42 58 L50 52 L58 58Z"/><ellipse cx="32" cy="38" rx="16" ry="7" transform="rotate(-30 32 38)"/><ellipse cx="68" cy="38" rx="16" ry="7" transform="rotate(30 68 38)"/>',
-  hound: '<path d="M20 60 L26 42 Q46 32 64 40 L84 34 L80 48 Q68 56 54 54 L56 66 L48 66 L42 56 L30 66 L24 66Z"/><path d="M22 44 Q10 40 8 28 Q20 32 26 40Z"/><circle cx="74" cy="42" r="2.2" fill="#fff7e0"/>',
-  owl: '<ellipse cx="50" cy="44" rx="22" ry="26"/><path d="M32 26 L26 12 L42 20 M68 26 L74 12 L58 20Z"/><circle cx="42" cy="38" r="6" fill="#fff7e0"/><circle cx="58" cy="38" r="6" fill="#fff7e0"/><circle cx="42" cy="38" r="2.6" fill="#221a08"/><circle cx="58" cy="38" r="2.6" fill="#221a08"/><path d="M46 48 L54 48 L50 54Z" fill="#fff7e0"/>',
-  gardener: '<circle cx="50" cy="18" r="7"/><path d="M34 24 Q50 14 66 24 L62 28 L38 28Z"/><path d="M50 28 Q40 44 42 66 L58 66 Q60 44 50 28Z"/><path d="M60 40 L78 58" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="60" r="5"/>',
-  treant: '<path d="M42 68 L46 40 L34 26 M54 68 L54 38 L68 24 M50 44 L50 20" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="34" cy="20" r="13"/><circle cx="66" cy="18" r="14"/><circle cx="50" cy="12" r="12"/><circle cx="46" cy="48" r="2.2" fill="#fff7e0"/><circle cx="56" cy="48" r="2.2" fill="#fff7e0"/>',
-  flame: '<path d="M50 6 Q62 26 68 40 Q76 60 58 68 Q40 72 32 56 Q26 42 38 30 Q38 44 46 46 Q42 24 50 6Z"/>',
-  burst: '<path d="M50 4 L56 30 L82 16 L64 38 L92 40 L66 50 L86 66 L58 58 L52 72 L44 56 L18 66 L34 48 L8 40 L36 36 L22 14 L44 28Z"/>',
-  wave: '<path d="M6 52 Q26 30 44 44 Q60 56 76 40 Q88 30 96 38 L96 66 L6 66Z"/><path d="M6 38 Q24 20 40 30" stroke-width="4" fill="none" stroke-linecap="round"/>',
-  swirl: '<path d="M50 14 a24 24 0 1 1 -24 24 a16 16 0 1 0 16 -16 a9 9 0 1 1 -9 9" stroke-width="6" fill="none" stroke-linecap="round"/>',
-  shield: '<path d="M50 6 L80 16 L80 40 Q80 62 50 72 Q20 62 20 40 L20 16Z"/><path d="M50 16 L70 22 L70 40 Q70 54 50 62 Q30 54 30 40 L30 22Z" fill="#fff7e0" opacity=".35"/>',
-  bloom: '<circle cx="50" cy="38" r="9" fill="#fff7e0"/><ellipse cx="50" cy="18" rx="9" ry="14"/><ellipse cx="50" cy="58" rx="9" ry="14"/><ellipse cx="30" cy="38" rx="14" ry="9"/><ellipse cx="70" cy="38" rx="14" ry="9"/><path d="M50 62 Q48 70 44 72" stroke-width="3.4" fill="none"/>',
-  lanterns: '<g><ellipse cx="28" cy="34" rx="11" ry="14" fill="#ff7a59"/><ellipse cx="50" cy="24" rx="12" ry="15" fill="#ffc857"/><ellipse cx="72" cy="36" rx="11" ry="14" fill="#2fd4c4"/><path d="M28 20 L28 8 M50 9 L50 2 M72 22 L72 10" stroke-width="2.2"/><path d="M24 48 L24 56 M50 39 L50 48 M72 50 L72 58" stroke-width="2.6"/></g>',
-  vines: '<path d="M20 70 Q24 40 44 34 Q66 28 70 10 M44 34 Q60 44 84 40 M30 52 Q14 48 10 34" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="70" cy="12" r="6"/><circle cx="84" cy="40" r="6"/><circle cx="12" cy="32" r="6"/>',
+  fox: `
+    <path d="M24 54 Q4 58 8 34 Q22 38 30 48Z" fill="#f2762e"/>
+    <path d="M12 40 Q6 44 9 52 Q16 50 18 44Z" fill="#fff1d6"/>
+    <path d="M26 60 Q28 42 48 40 L66 34 L84 40 L70 48 Q76 58 62 62 L58 68 L50 68 L46 62 L34 68 L28 68Z" fill="#f2762e"/>
+    <path d="M34 58 Q50 52 64 56 Q54 64 40 62Z" fill="#fff1d6"/>
+    <path d="M62 36 L58 20 L72 30 L82 18 L84 36 Q74 44 62 36Z" fill="#f2762e"/>
+    <path d="M64 30 L62 23 L69 29Z M80 28 L82 22 L84 32Z" fill="#7a2b12"/>
+    <path d="M70 44 L84 40 L76 50 Q70 48 70 44Z" fill="#fff1d6"/>
+    <circle cx="83" cy="40" r="2.2" fill="#1b1030"/>${eye(72, 36, 2.6)}
+    <path d="M18 24 q3 -7 0 -12 q6 5 4 12 q-2 4 -4 0Z M30 18 q3 -6 0 -10 q5 4 3 10 q-1 3 -3 0Z" fill="#ffc857"/>`,
+  moth: `
+    <ellipse cx="30" cy="34" rx="25" ry="15" transform="rotate(-26 30 34)" fill="#e8a33c"/>
+    <ellipse cx="70" cy="34" rx="25" ry="15" transform="rotate(26 70 34)" fill="#e8a33c"/>
+    <ellipse cx="26" cy="52" rx="17" ry="10" transform="rotate(24 26 52)" fill="#c47b12"/>
+    <ellipse cx="74" cy="52" rx="17" ry="10" transform="rotate(-24 74 52)" fill="#c47b12"/>
+    <circle cx="28" cy="30" r="6" fill="#8f2d1d"/><circle cx="72" cy="30" r="6" fill="#8f2d1d"/>
+    <circle cx="28" cy="30" r="2.6" fill="#ffd166"/><circle cx="72" cy="30" r="2.6" fill="#ffd166"/>
+    <ellipse cx="50" cy="46" rx="7" ry="17" fill="#5c3a1e"/>
+    <path d="M44 38 Q50 42 56 38 M44 48 Q50 52 56 48" stroke="#e8a33c" stroke-width="2.4" fill="none"/>
+    <circle cx="50" cy="26" r="7" fill="#7a4a22"/>
+    <path d="M46 21 Q36 8 26 8 M54 21 Q64 8 74 8" stroke="#ffd166" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    <circle cx="26" cy="8" r="3" fill="#ffd166"/><circle cx="74" cy="8" r="3" fill="#ffd166"/>
+    ${eye(47, 25, 2.2)}${eye(53, 25, 2.2)}`,
+  dancer: `
+    <path d="M50 30 Q30 44 26 68 Q50 58 74 68 Q70 44 50 30Z" fill="#d63c2e"/>
+    <path d="M50 34 Q40 48 38 64 Q50 58 62 64 Q60 48 50 34Z" fill="#ff7a59"/>
+    <path d="M42 36 Q26 32 18 20 M58 36 Q74 32 82 20" stroke="#f4c48a" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M18 20 q-6 -12 2 -18 q2 8 6 10 q6 -6 6 -12 q8 10 0 20 q-7 6 -14 0Z" fill="#ffc857"/>
+    <path d="M82 20 q6 -12 -2 -18 q-2 8 -6 10 q-6 -6 -6 -12 q-8 10 0 20 q7 6 14 0Z" fill="#ffc857"/>
+    <circle cx="50" cy="20" r="9" fill="#f4c48a"/>
+    <path d="M41 18 Q42 8 50 8 Q58 8 59 18 Q54 13 50 13 Q46 13 41 18Z" fill="#2a1430"/>
+    <circle cx="50" cy="8" r="4" fill="#2a1430"/><circle cx="50" cy="8" r="1.8" fill="#ffd166"/>
+    ${eye(46.5, 20, 1.7, '#2a1430')}${eye(53.5, 20, 1.7, '#2a1430')}
+    <path d="M46 25 Q50 27.5 54 25" stroke="#b03a2e" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    <path d="M44 30 Q50 34 56 30" stroke="#ffd166" stroke-width="2.4" fill="none"/>`,
+  stag: `
+    <path d="M24 62 L30 44 Q48 34 66 40 L80 34 L84 44 Q76 54 60 54 L62 68 L54 68 L50 56 L38 68 L31 68Z" fill="#8a5a34"/>
+    <path d="M32 52 Q48 46 62 50 Q52 58 38 56Z" fill="#e8c9a0"/>
+    <path d="M66 40 L78 22 L90 30 L84 46 Q74 50 66 40Z" fill="#9c683c"/>
+    <path d="M84 42 L92 36 L90 46Z" fill="#e8c9a0"/><circle cx="90" cy="38" r="2" fill="#1b1030"/>
+    <path d="M76 24 Q70 8 56 4 M72 14 L60 12 M74 18 L64 22 M82 26 Q86 10 96 6 M85 16 L94 16" stroke="#e8c9a0" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+    <ellipse cx="58" cy="16" rx="4" ry="5.5" fill="#ffc857"/><ellipse cx="95" cy="20" rx="4" ry="5.5" fill="#ff7a59"/>
+    ${eye(80, 34, 2.6)}
+    <path d="M28 48 Q18 44 16 34 Q26 38 30 44Z" fill="#6e4525"/>`,
+  serpent: `
+    <path d="M8 62 Q30 48 48 58 Q66 68 82 54 L92 60 Q78 74 52 70 Q24 72 8 62Z" fill="#c93b2e"/>
+    <path d="M16 52 Q36 36 54 46 Q72 56 80 38 L70 30 Q64 44 48 36 Q30 28 16 52Z" fill="#e85d3c"/>
+    <path d="M70 32 L64 14 L80 8 L92 18 L84 34 Q76 38 70 32Z" fill="#e85d3c"/>
+    <path d="M68 16 L60 6 L72 10Z M82 10 L84 0 L90 12Z" fill="#ffd166"/>
+    <path d="M84 26 L96 22 L88 32Z" fill="#fff1d6"/>
+    <path d="M92 24 l7 -3 M92 24 l7 2" stroke="#ff5d73" stroke-width="2" stroke-linecap="round"/>
+    ${eye(78, 20, 2.8)}
+    <path d="M24 56 q6 4 12 2 M44 62 q6 4 12 1 M30 44 q6 3 12 1" stroke="#ffd166" stroke-width="2.4" fill="none"/>
+    <path d="M14 34 q3 -8 0 -13 q6 5 4 13 q-2 4 -4 0Z" fill="#ffc857"/>`,
+  dragon: `
+    <path d="M38 40 Q18 34 6 12 Q26 16 38 30Z" fill="#ff8a5c"/>
+    <path d="M58 34 Q56 12 72 2 Q74 22 66 36Z" fill="#ff8a5c"/>
+    <path d="M14 64 Q24 44 48 42 L70 34 L88 42 L74 52 Q80 62 64 66 L60 70 L52 70 L48 64 L30 70 L22 70Z" fill="#b02a3c"/>
+    <path d="M34 58 Q52 52 68 56 Q58 66 42 64Z" fill="#ffd166"/>
+    <path d="M68 36 L76 20 L92 26 L88 44 Q78 48 68 36Z" fill="#c93b4a"/>
+    <path d="M76 22 L70 10 L82 16Z M86 24 L90 12 L94 24Z" fill="#ffd166"/>
+    <path d="M84 40 L94 38 L88 46Z" fill="#fff1d6"/>${eye(82, 32, 2.7)}
+    <ellipse cx="34" cy="36" rx="4" ry="5.5" fill="#ffc857"/><ellipse cx="46" cy="32" rx="4" ry="5.5" fill="#2fd4c4"/><ellipse cx="58" cy="30" rx="4" ry="5.5" fill="#ff8fb2"/>
+    <path d="M16 60 Q6 62 4 50 Q14 52 18 56Z" fill="#8f1f30"/>`,
+  flame: `
+    <path d="M50 2 Q64 24 70 40 Q78 62 58 70 Q38 74 30 56 Q24 40 38 26 Q38 42 46 46 Q40 22 50 2Z" fill="#e85d3c"/>
+    <path d="M50 20 Q60 36 62 48 Q64 62 52 66 Q40 68 36 56 Q34 44 44 36 Q44 46 49 48 Q45 32 50 20Z" fill="#ffc857"/>
+    <path d="M50 40 Q56 50 54 58 Q50 64 45 58 Q42 50 50 40Z" fill="#fff7e0"/>
+    <circle cx="24" cy="30" r="2.6" fill="#ffd166"/><circle cx="78" cy="24" r="2.2" fill="#ffd166"/><circle cx="84" cy="48" r="2.8" fill="#ff7a59"/><circle cx="16" cy="52" r="2" fill="#ff7a59"/>`,
+  burst: `
+    <path d="M50 2 L57 26 L84 12 L66 34 L94 36 L68 47 L88 64 L60 56 L54 72 L44 55 L16 66 L33 47 L6 38 L34 34 L18 12 L43 26Z" fill="#e85d3c"/>
+    <path d="M50 16 L55 32 L72 24 L60 38 L78 40 L61 47 L72 58 L56 51 L51 64 L45 50 L28 58 L39 45 L22 38 L40 35 L30 20 L45 30Z" fill="#ffc857"/>
+    <circle cx="50" cy="41" r="9" fill="#fff7e0"/>
+    <circle cx="14" cy="14" r="2.4" fill="#ffd166"/><circle cx="88" cy="66" r="2.4" fill="#ffd166"/><circle cx="90" cy="10" r="2" fill="#ff7a59"/>`,
+  koi: `
+    <path d="M64 36 L90 20 L84 40 L92 58 L64 48Z" fill="#ff9d5c"/>
+    <path d="M12 42 Q34 22 62 30 Q76 36 72 46 Q68 58 44 58 Q22 56 12 42Z" fill="#fff4e0"/>
+    <path d="M30 30 Q44 24 52 34 Q44 44 30 42 Q24 36 30 30Z M52 48 Q62 44 68 50 Q60 58 50 55Z" fill="#f2762e"/>
+    <path d="M40 54 Q48 64 60 62 Q52 52 40 54Z" fill="#ff9d5c"/>
+    ${eye(24, 40, 3, '#2a1430')}
+    <path d="M14 46 Q8 50 4 48 M15 50 Q10 56 5 56" stroke="#f2762e" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <circle cx="18" cy="18" r="3.4" fill="none" stroke="#a7f3ea" stroke-width="1.8"/>
+    <circle cx="30" cy="10" r="2.4" fill="none" stroke="#a7f3ea" stroke-width="1.6"/>
+    <circle cx="84" cy="66" r="2.8" fill="none" stroke="#a7f3ea" stroke-width="1.6"/>`,
+  crane: `
+    <path d="M28 58 Q34 38 56 36 Q74 36 76 46 Q72 58 50 58 L52 70 L46 70 L42 58Z" fill="#f4f7f2"/>
+    <path d="M38 44 Q28 24 8 18 Q26 34 34 50Z" fill="#2a9db8"/>
+    <path d="M44 42 Q58 34 70 42 Q60 52 46 50Z" fill="#57c8dc"/>
+    <path d="M68 40 Q76 26 84 22 L96 26 L85 32 Q80 42 72 46Z" fill="#f4f7f2"/>
+    <circle cx="84" cy="24" r="3.4" fill="#e52b4f"/>
+    <path d="M88 28 L100 30 L88 34Z" fill="#2a1430"/>${eye(82, 29, 2.2, '#2a1430')}
+    <path d="M30 56 L14 64 L26 50Z" fill="#2a9db8"/>`,
+  oracle: `
+    <path d="M32 70 Q34 38 50 32 Q66 38 68 70Z" fill="#0e6e7e"/>
+    <path d="M38 70 Q40 46 50 42 Q60 46 62 70Z" fill="#14919b"/>
+    <circle cx="50" cy="24" r="11" fill="#e8b48a"/>
+    <path d="M36 26 Q36 8 50 7 Q64 8 64 26 Q64 34 58 30 Q60 18 50 16 Q40 18 42 30 Q36 34 36 26Z" fill="#0a4a5e"/>
+    <path d="M42 15 Q50 11 58 15" stroke="#a7f3ea" stroke-width="2.2" fill="none"/>
+    <circle cx="50" cy="12" r="2.6" fill="#a7f3ea"/>
+    ${eye(45.5, 24, 1.8, '#2a1430')}${eye(54.5, 24, 1.8, '#2a1430')}
+    <path d="M46 29 Q50 31 54 29" stroke="#8a4a3a" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+    <circle cx="50" cy="52" r="11" fill="#57d8e8"/>
+    <circle cx="46" cy="48" r="3.4" fill="#eaffff"/>
+    <path d="M50 45 l1.8 4.6 4.6 1.8 -4.6 1.8 -1.8 4.6 -1.8 -4.6 -4.6 -1.8 4.6 -1.8Z" fill="#fff7e0"/>
+    <path d="M36 54 Q42 60 46 58 M64 54 Q58 60 54 58" stroke="#e8b48a" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+  turtle: `
+    <path d="M14 58 Q16 30 48 28 Q80 30 84 58 Q50 68 14 58Z" fill="#2e8b6e"/>
+    <path d="M24 52 Q28 36 48 35 Q70 36 75 52 Q50 59 24 52Z" fill="#3fae7d"/>
+    <path d="M38 38 L50 36 L58 44 L52 54 L40 54 L34 45Z" fill="#57c98a"/>
+    <path d="M38 38 L28 44 M58 44 L70 42 M40 54 L34 58 M52 54 L60 58" stroke="#1d5c46" stroke-width="2.2"/>
+    <circle cx="48" cy="45" r="3" fill="#ffd166"/>
+    <circle cx="90" cy="48" r="8" fill="#7dc98a"/>
+    ${eye(92, 46, 2.4, '#2a1430')}
+    <path d="M94 52 Q90 54 87 52" stroke="#1d5c46" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    <path d="M26 62 L18 70 L32 70Z M70 62 L78 70 L62 70Z" fill="#7dc98a"/>
+    <ellipse cx="48" cy="22" rx="5" ry="6.5" fill="#ffc857"/>
+    <path d="M48 28 L48 32" stroke="#8f5a10" stroke-width="2"/>`,
+  whale: `
+    <path d="M66 34 L92 16 L88 38 L96 54 L68 48Z" fill="#3a6fd8"/>
+    <path d="M8 44 Q26 20 58 24 Q78 28 76 44 Q72 60 42 60 Q16 58 8 44Z" fill="#4a86e8"/>
+    <path d="M16 52 Q40 62 68 52 Q60 62 40 62 Q22 60 16 52Z" fill="#cfe8ff"/>
+    <path d="M24 56 Q42 61 60 56 M28 60 Q42 64 56 60" stroke="#8fb8e8" stroke-width="1.8" fill="none"/>
+    <path d="M40 58 Q46 70 60 68 Q52 56 40 58Z" fill="#3a6fd8"/>
+    <path d="M52 16 a7 7 0 1 0 4 12 a9 9 0 1 1 -4 -12Z" fill="#ffe9a8"/>
+    ${eye(24, 42, 3)}
+    <path d="M14 50 Q22 54 30 52" stroke="#1d3a6e" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M34 22 Q30 12 22 10 M40 20 Q40 9 34 5 M46 21 Q50 11 58 9" stroke="#a7f3ea" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <circle cx="21" cy="9" r="2.4" fill="#a7f3ea"/><circle cx="34" cy="4" r="2.4" fill="#a7f3ea"/><circle cx="59" cy="8" r="2.4" fill="#a7f3ea"/>`,
+  wave: `
+    <path d="M4 66 Q10 34 38 26 Q66 18 78 36 Q86 48 74 54 Q64 58 60 48 Q58 40 66 38 Q58 28 42 34 Q24 40 22 66Z" fill="#14919b"/>
+    <path d="M4 66 Q10 34 38 26 Q60 20 74 32 Q52 24 34 34 Q18 44 16 66Z" fill="#2fd4c4"/>
+    <circle cx="76" cy="34" r="5" fill="#eaffff"/><circle cx="86" cy="42" r="4" fill="#eaffff"/>
+    <circle cx="64" cy="24" r="3.6" fill="#eaffff"/><circle cx="40" cy="20" r="3" fill="#a7f3ea"/>
+    <path d="M4 66 Q24 58 44 66 Q64 58 84 66 Q92 62 98 66 L98 74 L4 74Z" fill="#0a5a6e"/>
+    <path d="M14 62 q6 -4 12 0 M52 62 q6 -4 12 0" stroke="#a7f3ea" stroke-width="2.2" fill="none" stroke-linecap="round"/>`,
+  swirl: `
+    <path d="M50 8 a30 30 0 1 1 -30 30 a22 22 0 1 0 22 -22 a14 14 0 1 1 -14 14 a7 7 0 1 0 7 -7" stroke="#2fd4c4" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <path d="M50 8 a30 30 0 0 1 26 16" stroke="#a7f3ea" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <circle cx="82" cy="62" r="3.4" fill="#eaffff"/><circle cx="16" cy="16" r="3" fill="#eaffff"/>
+    <circle cx="88" cy="20" r="2.6" fill="#a7f3ea"/><circle cx="12" cy="64" r="2.6" fill="#a7f3ea"/>
+    <path d="M44 66 l6 -8 6 8Z" fill="#ffd166"/>`,
+  shield: `
+    <path d="M50 4 L82 14 L82 40 Q82 64 50 74 Q18 64 18 40 L18 14Z" fill="#14919b"/>
+    <path d="M50 11 L74 18 L74 40 Q74 58 50 66 Q26 58 26 40 L26 18Z" fill="#57d8e8"/>
+    <path d="M32 20 L46 16 L36 52 L28 44Z" fill="#eaffff" opacity=".55"/>
+    <ellipse cx="50" cy="38" rx="9" ry="11" fill="#ffc857"/>
+    <path d="M43 33 Q50 36 57 33 M42 39 Q50 42 58 39 M43 45 Q50 48 57 45" stroke="#8f5a10" stroke-width="1.6" fill="none"/>
+    <path d="M50 27 L50 22 M50 49 L50 55" stroke="#8f5a10" stroke-width="2.4" stroke-linecap="round"/>`,
+  sprite: `
+    <ellipse cx="28" cy="34" rx="19" ry="9" transform="rotate(-32 28 34)" fill="#9be15d"/>
+    <ellipse cx="72" cy="34" rx="19" ry="9" transform="rotate(32 72 34)" fill="#9be15d"/>
+    <ellipse cx="32" cy="48" rx="14" ry="7" transform="rotate(28 32 48)" fill="#57b83e"/>
+    <ellipse cx="68" cy="48" rx="14" ry="7" transform="rotate(-28 68 48)" fill="#57b83e"/>
+    <path d="M50 34 L40 62 L47 56 L50 64 L53 56 L60 62Z" fill="#3f9e4d"/>
+    <circle cx="50" cy="24" r="10" fill="#f4c48a"/>
+    <path d="M40 22 Q42 10 50 10 Q58 10 60 22 Q54 16 50 16 Q46 16 40 22Z" fill="#57b83e"/>
+    <circle cx="50" cy="9" r="3.4" fill="#ffc857"/>
+    ${eye(46, 24, 1.9, '#2a1430')}${eye(54, 24, 1.9, '#2a1430')}
+    <circle cx="42" cy="28" r="2.4" fill="#ff9db0"/><circle cx="58" cy="28" r="2.4" fill="#ff9db0"/>
+    <path d="M47 29 Q50 31 53 29" stroke="#b03a2e" stroke-width="1.6" fill="none" stroke-linecap="round"/>`,
+  hound: `
+    <path d="M22 62 L28 42 Q48 32 66 40 L84 32 L88 44 Q78 54 60 54 L62 68 L54 68 L48 56 L36 68 L29 68Z" fill="#7a5a34"/>
+    <path d="M34 52 Q50 46 64 50 Q54 58 40 56Z" fill="#c9a86a"/>
+    <path d="M64 40 L76 24 L90 30 L86 48 Q74 52 64 40Z" fill="#8a683c"/>
+    <path d="M74 26 Q64 14 52 16 Q62 26 70 32Z" fill="#57b83e"/>
+    <path d="M84 44 L94 40 L90 50Z" fill="#c9a86a"/><circle cx="93" cy="41" r="2.2" fill="#1b1030"/>
+    ${eye(80, 36, 2.6)}
+    <path d="M62 46 Q68 52 76 50" stroke="#3f9e4d" stroke-width="3.4" fill="none"/>
+    <circle cx="66" cy="50" r="2.6" fill="#ff5d73"/><circle cx="73" cy="51" r="2.6" fill="#ffc857"/>
+    <path d="M24 46 Q10 44 8 30 Q20 32 27 40Z" fill="#57b83e"/>`,
+  owl: `
+    <ellipse cx="50" cy="44" rx="25" ry="28" fill="#c98a3c"/>
+    <path d="M30 28 L22 10 L42 20 M70 28 L78 10 L58 20Z" fill="#a86e28"/>
+    <ellipse cx="50" cy="54" rx="15" ry="16" fill="#f4dcb0"/>
+    <path d="M40 50 q5 4 10 0 q5 4 10 0 M42 59 q4 4 8 0 q4 4 8 0" stroke="#c98a3c" stroke-width="2.2" fill="none"/>
+    <circle cx="39" cy="36" r="9" fill="#fff7e0"/><circle cx="61" cy="36" r="9" fill="#fff7e0"/>
+    ${eye(39, 36, 4.6, '#e8a33c')}${eye(61, 36, 4.6, '#e8a33c')}
+    <path d="M45 46 L55 46 L50 53Z" fill="#e85d3c"/>
+    <path d="M28 42 Q20 54 28 64 Q34 54 32 44Z M72 42 Q80 54 72 64 Q66 54 68 44Z" fill="#a86e28"/>
+    <path d="M42 71 l-2 3 M58 71 l2 3" stroke="#e85d3c" stroke-width="2.6" stroke-linecap="round"/>`,
+  gardener: `
+    <path d="M50 30 Q38 44 40 70 L60 70 Q62 44 50 30Z" fill="#3f7a3a"/>
+    <path d="M44 40 L56 40 L58 70 L42 70Z" fill="#c9a86a"/>
+    <circle cx="50" cy="20" r="10" fill="#c98a5c"/>
+    <path d="M32 16 Q50 4 68 16 L64 20 L36 20Z" fill="#e8c95c"/>
+    <path d="M42 12 Q50 6 58 12 L56 16 L44 16Z" fill="#d8b43c"/>
+    <path d="M43 27 Q50 34 57 27 Q56 36 50 37 Q44 36 43 27Z" fill="#e8e0d0"/>
+    ${eye(46, 20, 1.8, '#2a1430')}${eye(54, 20, 1.8, '#2a1430')}
+    <path d="M58 44 Q70 48 74 58" stroke="#c98a5c" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M70 54 L86 54 L82 68 L74 68Z" fill="#57a8b8"/>
+    <path d="M86 56 L94 48" stroke="#57a8b8" stroke-width="3.4" stroke-linecap="round"/>
+    <circle cx="95" cy="46" r="2" fill="#a7f3ea"/><circle cx="91" cy="52" r="1.7" fill="#a7f3ea"/>
+    <path d="M42 46 Q32 50 28 58" stroke="#c98a5c" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="27" cy="60" r="4.4" fill="#ff5d73"/><circle cx="27" cy="60" r="1.8" fill="#ffd166"/>`,
+  treant: `
+    <path d="M40 72 L45 42 L32 28 M60 72 L55 42 L70 26 M50 46 L50 24" stroke="#6e4a26" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <circle cx="30" cy="22" r="15" fill="#3f9e4d"/><circle cx="68" cy="20" r="16" fill="#57b83e"/>
+    <circle cx="50" cy="12" r="14" fill="#7dc94d"/>
+    <circle cx="38" cy="16" r="3" fill="#ff5d73"/><circle cx="62" cy="10" r="3" fill="#ffc857"/>
+    <circle cx="72" cy="26" r="3" fill="#ff5d73"/><circle cx="28" cy="28" r="2.6" fill="#ffc857"/>
+    <path d="M42 72 Q44 52 50 50 Q56 52 58 72Z" fill="#8a6238"/>
+    ${eye(45, 58, 2.4)}${eye(55, 58, 2.4)}
+    <path d="M45 66 Q50 69 55 66" stroke="#3a2612" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M34 34 Q22 40 16 50 M68 32 Q80 38 86 48" stroke="#6e4a26" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <path d="M40 72 L32 74 M60 72 L68 74" stroke="#6e4a26" stroke-width="4" stroke-linecap="round"/>`,
+  bloom: `
+    <ellipse cx="50" cy="16" rx="10" ry="15" fill="#ff8fb2"/>
+    <ellipse cx="50" cy="58" rx="10" ry="15" fill="#ff8fb2"/>
+    <ellipse cx="28" cy="37" rx="15" ry="10" fill="#ff8fb2"/>
+    <ellipse cx="72" cy="37" rx="15" ry="10" fill="#ff8fb2"/>
+    <ellipse cx="35" cy="22" rx="11" ry="8" transform="rotate(-40 35 22)" fill="#ffb2c9"/>
+    <ellipse cx="65" cy="22" rx="11" ry="8" transform="rotate(40 65 22)" fill="#ffb2c9"/>
+    <ellipse cx="35" cy="52" rx="11" ry="8" transform="rotate(40 35 52)" fill="#ffb2c9"/>
+    <ellipse cx="65" cy="52" rx="11" ry="8" transform="rotate(-40 65 52)" fill="#ffb2c9"/>
+    <circle cx="50" cy="37" r="11" fill="#ffc857"/>
+    <circle cx="46" cy="34" r="1.8" fill="#8f5a10"/><circle cx="54" cy="34" r="1.8" fill="#8f5a10"/>
+    <circle cx="50" cy="41" r="1.8" fill="#8f5a10"/>
+    <path d="M50 66 Q48 72 42 74" stroke="#3f9e4d" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+    <path d="M46 70 Q36 66 32 58 Q42 60 46 66Z" fill="#57b83e"/>`,
+  lanterns: `
+    <path d="M6 6 Q50 20 94 6" stroke="#5a4a72" stroke-width="2" fill="none"/>
+    <g><path d="M24 12 L24 20" stroke="#5a4a72" stroke-width="2"/>
+    <ellipse cx="24" cy="34" rx="12" ry="15" fill="#ff7a59"/>
+    <path d="M14 27 Q24 31 34 27 M13 35 Q24 39 35 35 M14 43 Q24 47 34 43" stroke="#8f2d1d" stroke-width="1.6" fill="none"/>
+    <path d="M24 49 L24 58" stroke="#ffc857" stroke-width="2.6"/></g>
+    <g><path d="M50 15 L50 22" stroke="#5a4a72" stroke-width="2"/>
+    <ellipse cx="50" cy="38" rx="14" ry="17" fill="#ffc857"/>
+    <path d="M38 30 Q50 34 62 30 M37 39 Q50 43 63 39 M38 48 Q50 52 62 48" stroke="#8f5a10" stroke-width="1.7" fill="none"/>
+    <path d="M50 55 L50 65" stroke="#ff7a59" stroke-width="2.8"/></g>
+    <g><path d="M76 12 L76 20" stroke="#5a4a72" stroke-width="2"/>
+    <ellipse cx="76" cy="34" rx="12" ry="15" fill="#2fd4c4"/>
+    <path d="M66 27 Q76 31 86 27 M65 35 Q76 39 87 35 M66 43 Q76 47 86 43" stroke="#0c5a63" stroke-width="1.6" fill="none"/>
+    <path d="M76 49 L76 58" stroke="#ffc857" stroke-width="2.6"/></g>`,
+  vines: `
+    <path d="M16 74 Q20 42 42 34 Q66 26 72 6 M42 34 Q60 46 86 42 M28 54 Q12 50 8 36" stroke="#3f7a3a" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <path d="M16 74 Q20 42 42 34 Q66 26 72 6" stroke="#57b83e" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <path d="M34 42 l-6 -3 M52 30 l-2 -7 M64 44 l6 -4" stroke="#e8dcbb" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="72" cy="10" r="8" fill="#ff5d73"/><circle cx="72" cy="10" r="3.4" fill="#ffd166"/>
+    <circle cx="88" cy="42" r="7" fill="#ff8fb2"/><circle cx="88" cy="42" r="3" fill="#ffd166"/>
+    <circle cx="10" cy="32" r="6.4" fill="#ff5d73"/><circle cx="10" cy="32" r="2.8" fill="#ffd166"/>
+    <path d="M48 52 Q40 62 30 62 Q36 50 48 52Z M60 24 Q70 18 78 22 Q70 30 60 28Z" fill="#57b83e"/>`,
 };
 
 function scenery(el, seed) {
   const [dark, mid, bright] = SKIES[el];
-  const stars = Array.from({ length: 14 }, (_, i) => {
+  const stars = Array.from({ length: 12 }, (_, i) => {
     const x = (seed * 37 + i * 61) % 100;
-    const y = (seed * 17 + i * 29) % 34;
-    return `<circle cx="${x}" cy="${y}" r="${i % 3 === 0 ? 1.3 : 0.8}" fill="#fff7e0" opacity="${0.35 + (i % 4) * 0.15}"/>`;
+    const y = (seed * 13 + i * 23) % 30;
+    return `<circle cx="${x}" cy="${y}" r="${i % 3 === 0 ? 1.2 : 0.75}" fill="#fff7e0" opacity="${0.4 + (i % 4) * 0.14}"/>`;
   }).join('');
-  const ground = el === 'tide'
-    ? '<path d="M0 62 Q16 54 32 62 Q48 70 64 62 Q82 54 100 62 L100 74 L0 74Z" fill="#04202e" opacity=".75"/>'
+  const mid_layer = el === 'tide'
+    ? '<path d="M0 52 Q18 42 36 50 Q54 58 72 50 Q88 43 100 50 L100 74 L0 74Z" fill="#06384a" opacity=".72"/>'
     : el === 'thorn'
-      ? '<path d="M0 66 Q20 56 42 64 Q68 56 100 64 L100 74 L0 74Z" fill="#14230c" opacity=".8"/>'
-      : '<path d="M0 68 L22 54 L40 64 L62 50 L84 62 L100 56 L100 74 L0 74Z" fill="#2a0d1c" opacity=".8"/>';
+      ? '<path d="M0 54 Q14 40 30 50 Q44 34 60 48 Q78 36 100 50 L100 74 L0 74Z" fill="#243d12" opacity=".78"/>'
+      : '<path d="M0 56 L20 40 L38 52 L60 36 L82 50 L100 42 L100 74 L0 74Z" fill="#4a1428" opacity=".78"/>';
+  const ground = el === 'tide'
+    ? '<path d="M0 64 Q16 56 32 64 Q48 71 64 64 Q82 56 100 64 L100 74 L0 74Z" fill="#04202e"/><path d="M6 63 q7 -4 14 0 M42 66 q7 -4 14 0 M74 62 q7 -4 14 0" stroke="#2fd4c4" stroke-width="1.7" fill="none" opacity=".8"/>'
+    : el === 'thorn'
+      ? '<path d="M0 67 Q22 58 44 65 Q70 57 100 65 L100 74 L0 74Z" fill="#16280c"/><path d="M10 70 l2 -6 M26 71 l2 -6 M76 70 l2 -6 M90 71 l2 -6" stroke="#57b83e" stroke-width="1.8" stroke-linecap="round"/>'
+      : '<path d="M0 68 L24 56 L44 65 L68 54 L88 63 L100 58 L100 74 L0 74Z" fill="#2a0d1c"/><path d="M14 68 q2 -6 0 -9 q5 4 3 9Z M84 66 q2 -6 0 -9 q5 4 3 9Z" fill="#ff7a59"/>';
   return `<defs><linearGradient id="sky-${el}-${seed}" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="${dark}"/><stop offset=".62" stop-color="${mid}"/><stop offset="1" stop-color="${bright}"/></linearGradient></defs>
+    <stop offset="0" stop-color="${dark}"/><stop offset=".58" stop-color="${mid}"/><stop offset="1" stop-color="${bright}"/></linearGradient></defs>
     <rect width="100" height="74" fill="url(#sky-${el}-${seed})"/>${stars}
-    <circle cx="82" cy="15" r="8" fill="#fff3cf"/><circle cx="79" cy="13" r="7" fill="${dark}" opacity=".55"/>${ground}`;
+    <circle cx="50" cy="38" r="27" fill="${HALO[el]}" opacity=".2"/>
+    <circle cx="50" cy="38" r="21" fill="${HALO[el]}" opacity=".32"/>
+    ${mid_layer}${ground}`;
 }
 
 export function cardArt(card, seed = 1) {
   const el = ELEMENTS[card.el];
   const body = CREATURES[card.art] || CREATURES.lanterns;
-  return `<svg viewBox="0 0 100 74" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  return `<svg viewBox="0 0 100 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
     ${scenery(card.el, seed)}
-    <g fill="#160f24" stroke="#160f24" opacity=".92">${body}</g>
-    <g fill="none" stroke="${el.glow}" stroke-width="1" opacity=".5"><rect x="1.5" y="1.5" width="97" height="71" rx="5"/></g>
+    <g stroke="#1b1030" stroke-width="1.6" stroke-linejoin="round">${body}</g>
+    <g fill="none" stroke="${el.glow}" stroke-width="1.1" opacity=".65"><rect x="1.5" y="1.5" width="97" height="71" rx="5"/></g>
   </svg>`;
 }
 
 export function lanternSvg(lit, color = '#ffc857') {
   return `<svg viewBox="0 0 24 32" class="lantern ${lit ? 'lit' : 'dark'}" aria-hidden="true">
     <path d="M12 0 L12 5" stroke="#8a7a55" stroke-width="1.6"/>
-    <ellipse cx="12" cy="16" rx="8.5" ry="10.5" fill="${lit ? color : '#2a2f4a'}" ${lit ? 'filter="url(#none)"' : ''}/>
+    <ellipse cx="12" cy="16" rx="8.5" ry="10.5" fill="${lit ? color : '#2a2f4a'}"/>
     <path d="M5 10 Q12 13 19 10 M4 16 Q12 19 20 16 M5 22 Q12 25 19 22" stroke="${lit ? '#8f5a10' : '#171c30'}" fill="none" stroke-width="1.1"/>
     <path d="M12 27 L12 31" stroke="${lit ? '#ff8a5c' : '#3a4060'}" stroke-width="2"/>
   </svg>`;
 }
 
+// ---- Hero portraits: one unmistakable face per rival (and the guest) ----
+// Drawn in a 100x100 medallion; `look` comes from RIVALS in cards.js.
+const FACES = {
+  guest: { skin: '#e8b48a', cloth: '#7a4a8f', trim: '#ffc857', bg: ['#2b1d5e', '#171036'] },
+  lamplighter: { skin: '#f4c48a', cloth: '#3f7a3a', trim: '#ffc857', bg: ['#3a3410', '#1d2b12'] },
+  brine: { skin: '#d8a878', cloth: '#0e6e7e', trim: '#a7f3ea', bg: ['#06384a', '#04263b'] },
+  cinder: { skin: '#c98a5c', cloth: '#8f2d1d', trim: '#ffd166', bg: ['#4a1428', '#2a0f2e'] },
+  mira: { skin: '#f0c8a0', cloth: '#1d4a8f', trim: '#a7d8ff', bg: ['#123a6e', '#0a1e42'] },
+  briar: { skin: '#e0aa7a', cloth: '#4a5a22', trim: '#9be15d', bg: ['#2b3d12', '#16280c'] },
+  twins: { skin: '#f4c48a', cloth: '#8f2d4a', trim: '#ff8fb2', bg: ['#4a1030', '#2a0f2e'] },
+  admiral: { skin: '#d8a878', cloth: '#2a3a8f', trim: '#ffd166', bg: ['#2a2a6e', '#141038'] },
+  sovereign: { skin: '#e8b48a', cloth: '#6e1428', trim: '#ffd166', bg: ['#5c2a10', '#2a0f2e'] },
+};
+
+function portraitDetails(look, f) {
+  switch (look) {
+    case 'lamplighter': return `
+      <path d="M30 34 Q32 16 50 15 Q68 16 70 34 L64 36 Q50 30 36 36Z" fill="#2e5c2a"/>
+      <path d="M28 36 Q50 28 72 36 L70 41 Q50 34 30 41Z" fill="#1d3d1a"/>
+      <circle cx="50" cy="24" r="3.4" fill="#ffc857"/>
+      <path d="M38 62 Q50 70 62 62 L60 72 Q50 77 40 72Z" fill="#e85d3c"/>
+      <path d="M76 96 L76 44" stroke="#8a7a55" stroke-width="3.4" stroke-linecap="round"/>
+      <ellipse cx="76" cy="38" rx="7" ry="9" fill="#ffc857"/>
+      <path d="M71 34 Q76 37 81 34 M70 39 Q76 42 82 39" stroke="#8f5a10" stroke-width="1.4" fill="none"/>`;
+    case 'brine': return `
+      <path d="M28 62 Q26 22 50 18 Q74 22 72 62 Q66 44 64 34 Q58 26 50 26 Q42 26 36 34 Q34 44 28 62Z" fill="#0a4a5e"/>
+      <path d="M36 30 Q50 22 64 30" stroke="#a7f3ea" stroke-width="2.4" fill="none"/>
+      <circle cx="34" cy="56" r="4" fill="#ffd166"/><circle cx="34" cy="56" r="1.6" fill="#8f5a10"/>
+      <path d="M42 48 Q45 50 48 48 M52 48 Q55 50 58 48" stroke="#2a1430" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <path d="M44 74 Q50 68 56 74 L54 84 L46 84Z" fill="#a7f3ea"/>`;
+    case 'cinder': return `
+      <path d="M30 36 L34 16 L66 16 L70 36 Q50 28 30 36Z" fill="#6e1a12"/>
+      <path d="M28 38 Q50 30 72 38 L74 44 Q50 37 26 44Z" fill="#2a1430"/>
+      <path d="M50 18 l2.4 5 5.4.6 -4 3.6 1.2 5.4 -5 -2.8 -5 2.8 1.2 -5.4 -4 -3.6 5.4 -.6Z" fill="#ffd166"/>
+      <path d="M60 44 L66 54" stroke="#f4c48a" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M42 60 Q50 66 58 59" stroke="#5c2412" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      <path d="M30 84 L44 76 L44 86 L30 92Z M70 84 L56 76 L56 86 L70 92Z" fill="#ffd166"/>`;
+    case 'mira': return `
+      <path d="M30 78 Q26 30 42 20 Q50 14 58 20 Q74 30 70 78 Q64 60 64 40 Q60 28 50 28 Q40 28 36 40 Q36 60 30 78Z" fill="#1a2340"/>
+      <circle cx="38" cy="26" r="2.6" fill="#eaffff"/><circle cx="46" cy="20" r="2.2" fill="#eaffff"/>
+      <circle cx="56" cy="19" r="2.6" fill="#eaffff"/><circle cx="63" cy="25" r="2.2" fill="#eaffff"/>
+      <path d="M66 50 a6 6 0 1 0 3 11 a7.5 7.5 0 1 1 -3 -11Z" fill="#ffd166"/>
+      <path d="M42 74 Q50 80 58 74" stroke="#a7d8ff" stroke-width="2.6" fill="none"/>
+      <circle cx="50" cy="79" r="3" fill="#57b8ff"/>`;
+    case 'briar': return `
+      <path d="M28 34 Q50 18 72 34 L68 40 Q50 30 32 40Z" fill="#5c4a22"/>
+      <path d="M36 52 Q34 78 50 88 Q66 78 64 52 Q58 62 50 62 Q42 62 36 52Z" fill="#e8e0d0"/>
+      <path d="M38 44 Q44 41 48 44 M52 44 Q56 41 62 44" stroke="#e8e0d0" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <circle cx="34" cy="30" r="4" fill="#57b83e"/><circle cx="66" cy="28" r="4.4" fill="#3f9e4d"/>
+      <circle cx="62" cy="70" r="3" fill="#ff5d73"/><circle cx="40" cy="76" r="2.6" fill="#ffc857"/>`;
+    case 'twins': return `
+      <circle cx="36" cy="46" r="15" fill="${f.skin}"/>
+      <circle cx="64" cy="46" r="15" fill="#c98a5c"/>
+      <path d="M21 44 Q22 28 36 27 Q50 28 51 44 Q44 35 36 35 Q28 35 21 44Z" fill="#e52b4f"/>
+      <path d="M49 44 Q50 28 64 27 Q78 28 79 44 Q72 35 64 35 Q56 35 49 44Z" fill="#2a1430"/>
+      <path d="M36 27 l3 6 h-6Z M64 27 l3 6 h-6Z" fill="#ffd166"/>
+      ${eye(31, 47, 2.2, '#2a1430')}${eye(41, 47, 2.2, '#2a1430')}
+      ${eye(59, 47, 2.2, '#ffd166')}${eye(69, 47, 2.2, '#ffd166')}
+      <path d="M31 56 Q36 59 41 56 M59 56 Q64 53 69 56" stroke="#8f2d4a" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    case 'admiral': return `
+      <path d="M22 38 Q50 12 78 38 Q64 30 50 30 Q36 30 22 38Z" fill="#1d2a5e"/>
+      <path d="M22 38 Q50 26 78 38 L76 44 Q50 34 24 44Z" fill="#ffd166"/>
+      <circle cx="50" cy="26" r="4" fill="#ffd166"/>
+      <path d="M38 58 Q40 74 50 76 Q60 74 62 58 Q56 64 50 64 Q44 64 38 58Z" fill="#e8e0d0"/>
+      <circle cx="58" cy="47" r="6" fill="none" stroke="#ffd166" stroke-width="2"/>
+      <path d="M64 51 L70 62" stroke="#ffd166" stroke-width="1.8"/>
+      <path d="M38 84 Q50 78 62 84" stroke="#ffd166" stroke-width="3" fill="none"/>`;
+    case 'sovereign': return `
+      <path d="M32 34 L34 12 L44 24 L50 8 L56 24 L66 12 L68 34Z" fill="#ffd166"/>
+      <circle cx="34" cy="11" r="3.4" fill="#ff7a59"/><circle cx="50" cy="7" r="3.8" fill="#ffc857"/>
+      <circle cx="66" cy="11" r="3.4" fill="#2fd4c4"/>
+      <path d="M32 34 L68 34 L66 40 L34 40Z" fill="#e09a2b"/>
+      <path d="M50 40 L66 44 Q64 58 56 62 Q50 58 50 40Z" fill="#2a1430"/>
+      ${eye(58, 50, 2.4)}
+      <path d="M28 88 Q34 70 50 68 Q66 70 72 88 L64 92 Q58 78 50 77 Q42 78 36 92Z" fill="#ffd166"/>`;
+    default: return `
+      <path d="M30 66 Q28 24 50 20 Q72 24 70 66 Q64 48 62 36 Q56 27 50 27 Q44 27 38 36 Q36 48 30 66Z" fill="#4a2a6e"/>
+      <path d="M38 32 Q50 25 62 32" stroke="#ffc857" stroke-width="2.4" fill="none"/>
+      <ellipse cx="68" cy="58" rx="4.4" ry="5.6" fill="#ffc857"/>
+      <path d="M68 52 L68 47" stroke="#8f5a10" stroke-width="1.8"/>
+      <path d="M42 74 Q50 80 58 74" stroke="#ffc857" stroke-width="2.6" fill="none"/>`;
+  }
+}
+
 export function heroMedallion(rival, size = 92) {
-  const initial = rival.name.replace(/^The /, '').charAt(0);
+  const look = rival.look || 'guest';
+  const f = FACES[look] || FACES.guest;
+  const twin = look === 'twins';
+  const face = twin ? '' : `
+    <circle cx="50" cy="47" r="18.5" fill="${f.skin}"/>
+    ${look === 'brine' ? '' : `${eye(43.5, 47, 2.3, '#2a1430')}${eye(56.5, 47, 2.3, '#2a1430')}`}
+    ${['cinder', 'briar', 'admiral'].includes(look) ? '' : '<path d="M45 56 Q50 59 55 56" stroke="#8a4a3a" stroke-width="2.2" fill="none" stroke-linecap="round"/>'}
+    <circle cx="39" cy="53" r="2.8" fill="#ff9db0" opacity=".55"/><circle cx="61" cy="53" r="2.8" fill="#ff9db0" opacity=".55"/>`;
   return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
-    <circle cx="50" cy="50" r="47" fill="#141a33"/>
-    <circle cx="50" cy="50" r="47" fill="none" stroke="${rival.hue}" stroke-width="3"/>
-    <circle cx="50" cy="50" r="39" fill="none" stroke="${rival.hue}" stroke-width="1" opacity=".5"/>
-    <path d="M22 78 Q34 52 50 52 Q66 52 78 78Z" fill="${rival.hue}" opacity=".85"/>
-    <circle cx="50" cy="40" r="14" fill="#f4d9b0"/>
-    <path d="M36 38 Q50 18 64 38 Q58 28 50 28 Q42 28 36 38Z" fill="#1c1430"/>
-    <text x="50" y="93" text-anchor="middle" font-size="15" fill="#fff3cf" font-family="Georgia,serif">${rival.symbol} ${initial}</text>
+    <defs><radialGradient id="face-${look}" cx=".5" cy=".38" r=".85">
+      <stop offset="0" stop-color="${f.bg[0]}"/><stop offset="1" stop-color="${f.bg[1]}"/></radialGradient>
+    <clipPath id="clip-${look}"><circle cx="50" cy="50" r="46"/></clipPath></defs>
+    <circle cx="50" cy="50" r="47" fill="url(#face-${look})"/>
+    <g clip-path="url(#clip-${look})">
+      <circle cx="50" cy="44" r="30" fill="${rival.hue}" opacity=".18"/>
+      <path d="M14 100 Q22 72 50 70 Q78 72 86 100Z" fill="${f.cloth}"/>
+      <path d="M38 72 L50 86 L62 72 L56 70 L50 78 L44 70Z" fill="${f.trim}"/>
+      ${face}
+      ${portraitDetails(look, f)}
+    </g>
+    <circle cx="50" cy="50" r="47" fill="none" stroke="${rival.hue}" stroke-width="3.4"/>
+    <circle cx="50" cy="50" r="42.5" fill="none" stroke="${f.trim}" stroke-width="1.1" opacity=".65"/>
   </svg>`;
 }
 
