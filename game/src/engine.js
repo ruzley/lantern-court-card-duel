@@ -2,7 +2,10 @@
 // Fusion, court crowns, combat and the rival AI. Pure state transitions — rendering lives
 // in render.js, input in main.js, so every rule here is unit-testable.
 
-import { CARD_POOL, COURTS, FUSION_TITLES, RIVALS, STARTER_DECK, cardById } from './cards.js';
+import {
+  CARD_POOL, COURTS, FUSION_TITLES, RELICS, RIVALS, RIVAL_RELICS, STARTER_DECK,
+  cardById, heroById, heroForElement,
+} from './cards.js';
 
 let uidCounter = 1;
 export const nextUid = () => uidCounter++;
@@ -24,13 +27,22 @@ export function shuffle(deck, rng) {
   return a;
 }
 
-function freshSide(name, hp, deckIds, rng) {
+function freshSide(name, hp, deckIds, rng, hero, relics = []) {
   return {
-    name, hp, maxHp: hp, shield: 0,
+    name, hp, maxHp: hp, shield: 0, hero, relics: [...relics], powerUsed: false,
     deck: shuffle(deckIds, rng), hand: [], discard: [],
     board: [null, null, null], // one unit per court
     lanterns: 0, maxLanterns: 0, ramp: 0,
   };
+}
+
+export const hasRelic = (side, id) => side.relics.includes(id);
+
+// Relics that shape the duel before the first dawn.
+function applyStartRelics(side) {
+  if (hasRelic(side, 'ember-heart')) { side.hp += 6; side.maxHp += 6; }
+  if (hasRelic(side, 'glass-aegis')) side.shield += 6;
+  if (hasRelic(side, 'lantern-oil')) side.maxLanterns += 1;
 }
 
 export function rivalDeck(rivalIndex, rng) {
@@ -46,21 +58,29 @@ export function rivalDeck(rivalIndex, rng) {
   return deck;
 }
 
-export function newDuel({ rivalIndex = 0, difficulty = 'court', playerDeck = STARTER_DECK, seed = 7 } = {}) {
+export function newDuel({
+  rivalIndex = 0, difficulty = 'court', playerDeck = STARTER_DECK, seed = 7,
+  heroId = 'asha', playerRelics = [],
+} = {}) {
   const rng = makeRng(seed);
   const rival = RIVALS[rivalIndex];
   const diff = { casual: -4, court: 0, champion: 6 }[difficulty] ?? 0;
+  const hero = heroById(heroId);
+  const rivalRelic = RIVAL_RELICS[rivalIndex];
   const state = {
     rivalIndex, difficulty, seed, rng,
     round: 1, turn: 'player', phase: 'play', // play | won | lost
-    player: freshSide('You, the Guest Duelist', 30, playerDeck, rng),
-    rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng),
+    player: freshSide(`${hero.name}, ${hero.title}`, 30, playerDeck, rng, hero, playerRelics),
+    rival: freshSide(rival.name, Math.max(16, rival.hp + diff), rivalDeck(rivalIndex, rng), rng,
+      heroForElement(rival.el), rivalRelic ? [rivalRelic] : []),
     harmony: { chain: 0, lastEl: null, best: 0 },
     log: [], selected: null, targetMode: null, score: 0, crowns: [null, null, null], intent: null,
     fusionCount: { player: 0, rival: 0 }, lastFusion: null,
   };
-  drawCards(state, state.player, 5);
-  drawCards(state, state.rival, 5);
+  applyStartRelics(state.player);
+  applyStartRelics(state.rival);
+  drawCards(state, state.player, hasRelic(state.player, 'tide-pearl') ? 6 : 5);
+  drawCards(state, state.rival, hasRelic(state.rival, 'tide-pearl') ? 6 : 5);
   beginTurn(state, 'player');
   logLine(state, `${rival.name} awaits across the three courts.`);
   return state;
@@ -88,6 +108,8 @@ export function beginTurn(state, who) {
   side.maxLanterns = Math.min(9, side.maxLanterns + 1 + side.ramp);
   side.ramp = 0;
   side.lanterns = side.maxLanterns;
+  side.powerUsed = false;
+  if (hasRelic(side, 'dragon-hoard')) side.shield += 3;
   for (const unit of side.board) if (unit) unit.ready = true;
   // Tide Court boon: a Tide unit standing there mends at dawn.
   const tideUnit = side.board[1];
@@ -170,6 +192,44 @@ export function canPlay(state, who, cardId) {
 }
 
 
+// ---- Hero powers ----
+// Each hero's active power: once per turn, paid in lanterns. Rivals wield
+// the power of their element (Ember Spark / Tide Mend / Briar Blessing).
+export function heroPowerCost(side) {
+  return Math.max(1, side.hero.power.cost - (hasRelic(side, 'moon-mirror') ? 1 : 0));
+}
+
+export function canUseHeroPower(state, who) {
+  const side = state[who];
+  if (state.phase !== 'play' || state.turn !== who || side.powerUsed) return false;
+  if (side.lanterns < heroPowerCost(side)) return false;
+  if (side.hero.power.kind === 'blessing' && !side.board.some(Boolean)) return false;
+  return true;
+}
+
+export function useHeroPower(state, who) {
+  const side = state[who];
+  const foe = who === 'player' ? state.rival : state.player;
+  if (!canUseHeroPower(state, who)) return { ok: false };
+  const power = side.hero.power;
+  side.lanterns -= heroPowerCost(side);
+  side.powerUsed = true;
+  logLine(state, `${side.name.split(',')[0]} unleashes ${power.name}!`);
+  if (power.kind === 'spark') {
+    damageHero(state, foe, 2, power.name);
+  } else if (power.kind === 'mend') {
+    const amount = 3 + (hasRelic(side, 'koi-charm') ? 2 : 0);
+    side.hp = Math.min(side.maxHp, side.hp + amount);
+    logLine(state, `${power.name} mends ${amount}.`);
+  } else if (power.kind === 'blessing') {
+    for (const u of side.board) if (u) { u.atk += 1; u.hp += 1; u.maxHp += 1; u.flash = 'buffed'; }
+    logLine(state, `${power.name}: every ally grows +1/+1.`);
+  }
+  updateCrowns(state);
+  checkEnd(state);
+  return { ok: true };
+}
+
 // ---- Lantern Fusion ----
 // Play a unit onto a court already holding your own unit of the SAME element
 // and the two fuse into one evolved unit wearing the element's fusion title.
@@ -178,17 +238,18 @@ export function canPlay(state, who, cardId) {
 // fusing is a tempo/keyword play, not free stats. It inherits Swift and Guard
 // from either partner, counts as one unit, may strike the turn it fuses only
 // if it inherited Swift, and a fused unit cannot fuse again.
-export function fusionPreview(boardUnit, card, lane = -1, harmonyBonus = 0) {
+export function fusionPreview(boardUnit, card, lane = -1, harmonyBonus = 0, feather = false) {
   if (!boardUnit || !card || card.kind !== 'unit') return null;
   if (boardUnit.fused || boardUnit.el !== card.el) return null;
   const incomingAtk = card.atk + (card.fx.harmonyAtk ? harmonyBonus : 0);
   const courtHp = lane === 2 && card.el === 'thorn' ? 2 : 0; // Thorn Court boon
   const incomingHp = card.hp + courtHp;
+  const featherBonus = feather ? 1 : 0; // Phoenix Feather relic
   const atk = Math.max(boardUnit.atk, incomingAtk)
-    + Math.ceil(Math.min(boardUnit.atk, incomingAtk) / 2);
-  const hp = boardUnit.hp + Math.ceil(incomingHp / 2);
+    + Math.ceil(Math.min(boardUnit.atk, incomingAtk) / 2) + featherBonus;
+  const hp = boardUnit.hp + Math.ceil(incomingHp / 2) + featherBonus;
   const maxHp = Math.max(boardUnit.maxHp, incomingHp)
-    + Math.ceil(Math.min(boardUnit.maxHp, incomingHp) / 2);
+    + Math.ceil(Math.min(boardUnit.maxHp, incomingHp) / 2) + featherBonus;
   return {
     name: FUSION_TITLES[card.el],
     from: [boardUnit.name, card.name],
@@ -201,7 +262,7 @@ export function fusionPreview(boardUnit, card, lane = -1, harmonyBonus = 0) {
 export function fuseUnits(state, who, lane, card, harmonyBonus = 0) {
   const side = state[who];
   const boardUnit = side.board[lane];
-  const preview = fusionPreview(boardUnit, card, lane, harmonyBonus);
+  const preview = fusionPreview(boardUnit, card, lane, harmonyBonus, hasRelic(side, 'phoenix-feather'));
   if (!preview) return null;
   // The stronger partner lends its face; the other rides as a medallion.
   const incomingAtk = card.atk + (card.fx.harmonyAtk ? harmonyBonus : 0);
@@ -242,17 +303,19 @@ export function playCard(state, who, handIndex, target = {}) {
   side.hand.splice(handIndex, 1);
   side.lanterns -= card.cost;
   const chain = noteHarmony(state, card.el);
-  const bonus = Math.max(0, chain - 1);
+  const bonus = Math.max(0, chain - 1)
+    + (chain >= 2 && hasRelic(side, 'harmony-bell') ? 1 : 0);
   logLine(state, `${side.name} plays ${card.name}${chain > 1 ? ` — Harmony ×${chain}!` : ''}`);
 
   let fusedUnit = null;
   if (card.kind === 'unit' && fusing) {
     fusedUnit = fuseUnits(state, who, target.lane, card, bonus);
   } else if (card.kind === 'unit') {
+    const bootsHp = hasRelic(side, 'briar-boots') ? 1 : 0;
     const unit = {
       uid: nextUid(), id: card.id, name: card.name, el: card.el, art: card.art,
-      atk: card.atk + (card.fx.harmonyAtk ? bonus : 0),
-      hp: card.hp, maxHp: card.hp,
+      atk: card.atk + (card.fx.harmonyAtk ? bonus : 0) + (hasRelic(side, 'ember-blade') ? 1 : 0),
+      hp: card.hp + bootsHp, maxHp: card.hp + bootsHp,
       ready: Boolean(card.fx.swift), guard: Boolean(card.fx.guard),
       swift: Boolean(card.fx.swift), flash: 'born',
     };
@@ -271,7 +334,11 @@ export function playCard(state, who, handIndex, target = {}) {
     else damageHero(state, foe, fx.bolt + bonus, card.name);
   }
   if (fx.boltUnit && target.lane != null && foe.board[target.lane]) damageUnit(state, foe, target.lane, fx.boltUnit + bonus, card.name);
-  if (fx.healHero) { side.hp = Math.min(side.maxHp, side.hp + fx.healHero); logLine(state, `${side.name} mends ${fx.healHero}.`); }
+  if (fx.healHero) {
+    const amount = fx.healHero + (hasRelic(side, 'koi-charm') ? 2 : 0);
+    side.hp = Math.min(side.maxHp, side.hp + amount);
+    logLine(state, `${side.name} mends ${amount}.`);
+  }
   if (fx.shield) side.shield += fx.shield;
   if (fx.draw) drawCards(state, side, fx.draw);
   if (fx.ramp) side.ramp += fx.ramp;
@@ -322,9 +389,10 @@ export function endTurn(state) {
     beginTurn(state, 'player');
     // Holding all three crowns at dawn: the court itself rewards you.
     if (crownCount(state, 'player') === 3) {
+      const mend = hasRelic(state.player, 'thorn-crown') ? 4 : 2;
       drawCards(state, state.player, 1);
-      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 2);
-      logLine(state, 'Three crowns at dawn — the court draws you a card and mends 2.');
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + mend);
+      logLine(state, `Three crowns at dawn — the court draws you a card and mends ${mend}.`);
     }
   }
 }
@@ -485,6 +553,15 @@ export function rivalTakeTurn(state, skill = 0.5) {
     playCard(state, 'rival', pick.i, target);
     if (rival.hand.length === before) break;
   }
+  // Hero power: spark with leftover lanterns, mend when hurt, bless a board.
+  if (state.phase === 'play' && canUseHeroPower(state, 'rival')) {
+    const kind = rival.hero.power.kind;
+    const units = rival.board.filter(Boolean).length;
+    const wants = kind === 'spark'
+      || (kind === 'mend' && rival.hp <= rival.maxHp - 4)
+      || (kind === 'blessing' && (units >= 2 || state.rng() < skill));
+    if (wants) useHeroPower(state, 'rival');
+  }
   for (let lane = 0; lane < 3; lane++) {
     if (state.phase !== 'play') break;
     if (rival.board[lane]?.ready) unitStrike(state, 'rival', lane);
@@ -498,6 +575,17 @@ export function draftChoices(state, n = 3) {
   while (picks.length < n) {
     const c = pool[Math.floor(state.rng() * pool.length)];
     if (!picks.includes(c.id)) picks.push(c.id);
+  }
+  return picks;
+}
+
+// Relic draft after a victory: 1 of 3 relics you do not already carry.
+export function relicDraftChoices(state, owned = [], n = 3) {
+  const pool = RELICS.filter((r) => !owned.includes(r.id));
+  const picks = [];
+  while (picks.length < Math.min(n, pool.length)) {
+    const r = pool[Math.floor(state.rng() * pool.length)];
+    if (!picks.includes(r.id)) picks.push(r.id);
   }
   return picks;
 }

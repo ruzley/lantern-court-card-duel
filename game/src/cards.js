@@ -41,6 +41,22 @@ export const CARD_POOL = [
   { id: 'bloom-rite', name: 'Bloom Rite', el: 'thorn', kind: 'spell', cost: 3, art: 'bloom', text: 'Give a friendly unit +3/+3.', fx: { buff: 3 } },
   { id: 'lantern-blessing', name: 'Lantern Blessing', el: 'thorn', kind: 'spell', cost: 4, art: 'lanterns', text: 'All your units gain +2/+2. Draw a card.', fx: { buffAll: 2, draw: 1 } },
   { id: 'thicket-snare', name: 'Thicket Snare', el: 'thorn', kind: 'spell', cost: 2, art: 'vines', text: 'Deal 2 damage to a unit and gain 3 shield.', fx: { boltUnit: 2, shield: 3 } },
+
+  // v4 expansion: twelve new cards (36 total), four per element.
+  { id: 'ember-imp', name: 'Ember Imp', el: 'ember', kind: 'unit', cost: 1, atk: 1, hp: 1, art: 'imp', text: 'On play: deal 1 to the rival hero.', fx: { pingHero: 1 } },
+  { id: 'cinder-archer', name: 'Cinder Archer', el: 'ember', kind: 'unit', cost: 3, atk: 3, hp: 2, art: 'archer', text: 'On play: deal 1 to the rival hero.', fx: { pingHero: 1 } },
+  { id: 'kiln-golem', name: 'Kiln Golem', el: 'ember', kind: 'unit', cost: 5, atk: 5, hp: 7, art: 'golem', text: 'Guard — a walking kiln with a heart of coals.', fx: { guard: true } },
+  { id: 'wildfire-waltz', name: 'Wildfire Waltz', el: 'ember', kind: 'spell', cost: 4, art: 'wildfire', text: 'Deal 2 to all enemy units. Draw a card.', fx: { scorchAll: 2, draw: 1 } },
+
+  { id: 'pearl-diver', name: 'Pearl Diver', el: 'tide', kind: 'unit', cost: 2, atk: 2, hp: 3, art: 'diver', text: 'On play: draw a card.', fx: { draw: 1 } },
+  { id: 'storm-ray', name: 'Storm Ray', el: 'tide', kind: 'unit', cost: 4, atk: 4, hp: 4, art: 'ray', text: 'Swift — rides the harbour storm in.', fx: { swift: true } },
+  { id: 'coral-knight', name: 'Coral Knight', el: 'tide', kind: 'unit', cost: 5, atk: 4, hp: 7, art: 'coral', text: 'Guard — sworn to the still sea.', fx: { guard: true } },
+  { id: 'tide-shrine', name: 'Tide Shrine', el: 'tide', kind: 'spell', cost: 3, art: 'shrine', text: 'Gain 6 shield and mend your hero for 2.', fx: { shield: 6, healHero: 2 } },
+
+  { id: 'acorn-knight', name: 'Acorn Knight', el: 'thorn', kind: 'unit', cost: 2, atk: 2, hp: 4, art: 'acorn', text: 'Guard — small helm, enormous oath.', fx: { guard: true } },
+  { id: 'foxglove-witch', name: 'Foxglove Witch', el: 'thorn', kind: 'unit', cost: 3, atk: 3, hp: 3, art: 'witch', text: 'On play: deal 1 to the rival hero, gain 2 shield.', fx: { pingHero: 1, shield: 2 } },
+  { id: 'bramble-bear', name: 'Bramble Bear', el: 'thorn', kind: 'unit', cost: 5, atk: 5, hp: 6, art: 'bear', text: 'On play: mend your hero for 2.', fx: { healHero: 2 } },
+  { id: 'harvest-moon', name: 'Harvest Moon', el: 'thorn', kind: 'spell', cost: 4, art: 'harvest', text: 'All your units gain +1/+1. Mend 3.', fx: { buffAll: 1, healHero: 3 } },
 ];
 
 export const cardById = (id) => CARD_POOL.find((c) => c.id === id);
@@ -72,6 +88,52 @@ export const RIVALS = [
   { name: 'The Ash Twins', title: 'Two Flames, One Shadow', el: 'ember', hp: 34, skill: 0.7, hue: '#ff5d8f', symbol: '▲', look: 'twins', taunt: 'We finish each other\u2019s duels.' },
   { name: 'Admiral Moonwhale', title: 'Sovereign of the Still Sea', el: 'tide', hp: 36, skill: 0.8, hue: '#8f7bff', symbol: '●', look: 'admiral', taunt: 'The sea does not hurry. Neither do I.' },
   { name: 'The Lantern Sovereign', title: 'Ruler of the Nine Lanterns', el: 'ember', hp: 40, skill: 0.92, hue: '#ffd166', symbol: '✦', look: 'sovereign', taunt: 'Nine lanterns burn for me. None for you.' },
+];
+
+// Three playable heroes. Each brings an active hero power (once per turn,
+// paid in lanterns); rivals wield the power of their own element.
+export const HEROES = [
+  {
+    id: 'asha', name: 'Asha', title: 'the Ember Duelist', el: 'ember',
+    hue: '#ff7a59', symbol: '▲', look: 'hero-ember',
+    power: { kind: 'spark', name: 'Ember Spark', icon: '▲', cost: 2, text: 'Deal 2 damage to the rival hero.' },
+  },
+  {
+    id: 'corin', name: 'Corin', title: 'of the Tide Court', el: 'tide',
+    hue: '#2fd4c4', symbol: '●', look: 'hero-tide',
+    power: { kind: 'mend', name: 'Tide Mend', icon: '●', cost: 2, text: 'Mend your hero for 3.' },
+  },
+  {
+    id: 'wren', name: 'Wren', title: 'the Thorn Warden', el: 'thorn',
+    hue: '#ffc857', symbol: '◆', look: 'hero-thorn',
+    power: { kind: 'blessing', name: 'Briar Blessing', icon: '◆', cost: 2, text: 'All your units gain +1/+1.' },
+  },
+];
+export const heroById = (id) => HEROES.find((h) => h.id === id) || HEROES[0];
+export const heroForElement = (el) => HEROES.find((h) => h.el === el) || HEROES[0];
+
+// Twelve relics: passive artefacts drafted after each victory (1 of 3) and
+// carried through the whole campaign. fx keys are interpreted by engine.js.
+// Rivals from step 4 upward carry one too (see RIVAL_RELICS).
+export const RELICS = [
+  { id: 'ember-heart', name: 'Ember Heart', icon: '♥', el: 'ember', text: 'Your hero starts each duel with +6 health.' },
+  { id: 'tide-pearl', name: 'Tide Pearl', icon: '●', el: 'tide', text: 'Draw 1 extra card at the start of each duel.' },
+  { id: 'thorn-crown', name: 'Thorn Crown', icon: '♛', el: 'thorn', text: 'Three crowns at dawn mend 4 instead of 2.' },
+  { id: 'phoenix-feather', name: 'Phoenix Feather', icon: '✦', el: 'ember', text: 'Your Lantern Fusions gain +1/+1.' },
+  { id: 'harmony-bell', name: 'Harmony Bell', icon: '♪', el: 'tide', text: 'Harmony chains of 2+ grant +1 extra power.' },
+  { id: 'lantern-oil', name: 'Lantern Oil', icon: '☀', el: 'thorn', text: 'Start each duel with 1 extra lantern lit.' },
+  { id: 'glass-aegis', name: 'Glass Aegis', icon: '⬡', el: 'tide', text: 'Start each duel with 6 shield.' },
+  { id: 'koi-charm', name: 'Koi Charm', icon: '≈', el: 'tide', text: 'Your mending effects restore +2 more.' },
+  { id: 'briar-boots', name: 'Briar Boots', icon: '♣', el: 'thorn', text: 'Units you place gain +1 health.' },
+  { id: 'ember-blade', name: 'Ember Blade', icon: '⚔', el: 'ember', text: 'Units you place gain +1 attack.' },
+  { id: 'moon-mirror', name: 'Moon Mirror', icon: '☾', el: 'tide', text: 'Your hero power costs 1 less lantern.' },
+  { id: 'dragon-hoard', name: 'Dragon Hoard', icon: '♦', el: 'ember', text: 'Gain 3 shield at every dawn.' },
+];
+export const relicById = (id) => RELICS.find((r) => r.id === id);
+
+// The relic each rival carries into the duel (steps 1–3 carry none).
+export const RIVAL_RELICS = [
+  null, null, null, 'tide-pearl', 'briar-boots', 'ember-blade', 'koi-charm', 'phoenix-feather',
 ];
 
 export const DIFFICULTIES = {

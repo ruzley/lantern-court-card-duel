@@ -485,3 +485,199 @@ button:focus-visible, .card:focus-visible { outline: 3px solid #ffe3a3; outline-
 .dmg-burst { font-size: 48px; opacity: 1; animation: dmg-pop .9s ease; }
 @keyframes dmg-pop { 0% { scale: .4; } 25% { scale: 1.25; }
   60% { scale: 1; } 100% { scale: 1.05; } }
+
+/* ---------- v4: heroes, hero powers, relics, 36-card pool ---------- */
+#stage { background: #241a56; }
+.panel { background: linear-gradient(180deg, rgba(48,36,100,.94), rgba(28,20,68,.95)); }
+.chip-meta { display: block; font-size: 13px; color: #ffd166; font-style: normal; margin-top: 2px; }
+.rail .hero-chip .who b { font-size: 21px; }
+
+/* Hero power button: the one big glowing action in the left rail. */
+.hero-power {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 9px 12px; border-radius: 14px; color: #fff3cf;
+  background: linear-gradient(180deg, rgba(52,40,110,.95), rgba(30,22,72,.95));
+  border: 2px solid var(--el, #ffc857);
+  box-shadow: 0 8px 20px rgba(0,0,0,.5);
+}
+.hero-power .hp-icon {
+  flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 21px; color: #2a1430;
+  background: radial-gradient(circle at 35% 30%, #fff3cf, var(--el) 62%, var(--el));
+  border: 2px solid #fffbe8;
+}
+.hero-power .hp-main { flex: 1; min-width: 0; line-height: 1.2; }
+.hero-power .hp-main b { display: block; font-size: 17.5px; letter-spacing: .02em; }
+.hero-power .hp-main small { display: block; font-size: 12.5px; color: #e8dcbb; }
+.hero-power .hp-state {
+  flex: none; font-size: 13px; font-weight: bold; letter-spacing: .06em;
+  background: rgba(10,8,32,.8); border: 1.5px solid rgba(255,243,207,.5);
+  border-radius: 999px; padding: 3px 10px; color: #ffe3a3;
+}
+.hero-power.ready {
+  background: linear-gradient(180deg, #ffe9a8, #f0a832); color: #4a2c04;
+  border-color: #fffbe8;
+  box-shadow: 0 0 26px rgba(255,200,87,.85), 0 10px 24px rgba(0,0,0,.55);
+  animation: power-pulse .9s ease-in-out infinite alternate;
+}
+.hero-power.ready .hp-main small { color: #6e4510; }
+.hero-power.ready .hp-state { background: #8f2d1d; color: #fff7e0; border-color: #fffbe8; }
+.hero-power.used { filter: saturate(.4) brightness(.75); }
+@keyframes power-pulse {
+  from { box-shadow: 0 0 16px rgba(255,200,87,.6), 0 10px 24px rgba(0,0,0,.55); }
+  to { box-shadow: 0 0 34px rgba(255,200,87,1), 0 10px 24px rgba(0,0,0,.55); } }
+
+/* Relic shelf in the duel rail. */
+.relic-shelf h3 { margin-bottom: 5px; }
+.relic-chips { display: flex; flex-direction: column; gap: 4px; }
+.relic-chip {
+  display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: bold;
+  padding: 3px 10px 3px 4px; border-radius: 999px; color: #fff3cf;
+  background: rgba(10,8,32,.62); border: 1.5px solid var(--el);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.relic-chip i {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-size: 14px; color: #2a1430;
+  background: radial-gradient(circle at 35% 30%, #fff3cf, var(--el) 65%);
+  border: 1.5px solid #fffbe8;
+}
+.relic-empty { font-size: 13px; color: #cfc3f5; font-style: italic; line-height: 1.35; }
+.lantern-block h3 { display: flex; align-items: baseline; gap: 8px; }
+.lantern-block .energy-num { font-size: 22px; color: #fff3cf; letter-spacing: 0; }
+.lantern-block .energy-num small { font-size: 13px; }
+.lantern-block .lantern { width: 20px; height: 27px; }
+.rail .log { font-size: 12.5px; }
+.crown-row { margin-top: 5px; }
+
+/* Title: counts pill + hero choice cards, tighter left column. */
+.title-screen { grid-template-columns: 548px 1fr; gap: 26px; padding: 20px 36px; }
+.game-title { font-size: 57px; line-height: 1.02; white-space: nowrap; }
+.game-title .thin { font-size: 21px; letter-spacing: .3em; margin-top: 5px; }
+.counts-pill {
+  display: inline-block; margin-top: 12px; padding: 6px 18px; border-radius: 999px;
+  font-size: 17px; font-weight: bold; letter-spacing: .1em; color: #3a2205;
+  background: linear-gradient(180deg, #ffe9a8, #f0a832); border: 2px solid #fffbe8;
+  box-shadow: 0 0 22px rgba(255,200,87,.55);
+}
+.tagline { font-size: 16.5px; margin: 12px 0 12px; }
+.hero-label { font-size: 15px; letter-spacing: .22em; color: #ffc857; font-weight: bold; margin-bottom: 8px; }
+.hero-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.hero-card {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 8px 9px; border-radius: 16px; color: #fff3cf; text-align: center;
+  background: linear-gradient(180deg, rgba(48,36,100,.92), rgba(24,17,60,.95));
+  border: 2px solid rgba(255,243,207,.3);
+  transition: transform .12s, border-color .12s, box-shadow .12s;
+}
+.hero-card:hover { transform: translateY(-3px); border-color: var(--el); }
+.hero-card.chosen {
+  border: 2.5px solid #ffd166;
+  box-shadow: 0 0 24px rgba(255,200,87,.65), inset 0 0 0 2px rgba(255,243,207,.25);
+  background: linear-gradient(180deg, rgba(92,62,20,.92), rgba(40,26,64,.95));
+}
+.hero-card b { font-size: 20px; line-height: 1.1; }
+.hero-card .hero-el { font-size: 12px; letter-spacing: .14em; color: var(--el-glow); font-weight: bold; }
+.hero-card .hero-power-name { font-size: 14.5px; font-weight: bold; color: #ffd166; margin-top: 3px; }
+.hero-card small { font-size: 12.5px; color: #e8dcbb; line-height: 1.3; min-height: 32px; }
+.hero-card .hero-chosen {
+  margin-top: 4px; font-size: 11.5px; font-weight: bold; letter-spacing: .1em;
+  background: linear-gradient(180deg, #ffd166, #e09a2b); color: #3a2205;
+  border-radius: 999px; padding: 2px 10px; border: 1.5px solid #fffbe8;
+}
+.how { font-size: 14.5px; gap: 6px; margin-bottom: 14px; }
+.diff-row { margin-bottom: 0; }
+#begin-btn { font-size: 21px; padding: 11px 26px; margin-left: auto; }
+.title-foot { margin-top: 12px; font-size: 14px; }
+.campaign p { margin-bottom: 10px; }
+.rival-row .state small { font-size: 12.5px; }
+
+/* Victory: relic draft + card draft on one screen. */
+.victory-screen { padding-top: 12px; }
+.victory-screen .end-word { font-size: 58px; }
+.victory-portrait { flex-direction: row; gap: 16px; margin-top: 4px; align-items: center; }
+.victory-portrait .stars { font-size: 34px; }
+.victory-screen .end-sub { font-size: 18px; margin: 6px 0 0; }
+.victory-screen .end-stats { margin: 8px 0 10px; }
+.victory-screen .end-stats .panel { padding: 6px 18px; font-size: 14.5px; }
+.victory-screen .end-stats b { font-size: 22px; }
+.victory-screen .draft-title { font-size: 18px; margin-top: 8px; }
+.relic-draft-row { display: flex; gap: 18px; margin-top: 8px; justify-content: center; }
+.relic-card {
+  position: relative; width: 238px; padding: 12px 16px 11px; border-radius: 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+  color: #fff3cf;
+  background: linear-gradient(180deg, rgba(52,40,110,.95), rgba(24,17,60,.97));
+  border: 2px solid var(--el);
+  box-shadow: 0 12px 28px rgba(0,0,0,.55);
+  transition: transform .13s, box-shadow .13s;
+  animation: card-flip .6s ease backwards;
+}
+.relic-card:nth-child(2) { animation-delay: .12s; }
+.relic-card:nth-child(3) { animation-delay: .24s; }
+.relic-card:hover { transform: translateY(-6px) scale(1.03); box-shadow: 0 20px 40px rgba(0,0,0,.65), 0 0 28px var(--el); }
+.relic-card.picked {
+  border: 3px solid #ffd166;
+  box-shadow: 0 0 30px rgba(255,200,87,.85), 0 16px 36px rgba(0,0,0,.6);
+  background: linear-gradient(180deg, rgba(96,64,20,.95), rgba(40,26,64,.97));
+}
+.relic-card .relic-icon {
+  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 27px; color: #2a1430;
+  background: radial-gradient(circle at 35% 30%, #fff3cf, var(--el) 62%);
+  border: 2.5px solid #fffbe8; box-shadow: 0 0 18px var(--el);
+}
+.relic-card b { font-size: 20px; margin-top: 5px; }
+.relic-card .relic-el { font-size: 11.5px; letter-spacing: .16em; color: var(--el-glow); font-weight: bold; }
+.relic-card small { font-size: 13.5px; color: #e8dcbb; line-height: 1.35; min-height: 36px; }
+.relic-card .pick-tag, .draft-row .card.picked::after {
+  position: absolute; top: -11px; right: 12px; z-index: 5;
+  background: linear-gradient(180deg, #ffd166, #e09a2b); color: #3a2205;
+  font-size: 12px; font-weight: bold; letter-spacing: .06em;
+  border-radius: 999px; padding: 2px 11px; border: 1.5px solid #fffbe8;
+}
+.relic-complete { font-size: 19px; color: #ffd166; padding: 18px; }
+.victory-screen .draft-row { gap: 20px; margin-top: 8px; }
+.victory-screen .draft-row .card { width: 156px; height: 212px; }
+.victory-screen .draft-row .card .art { height: 86px; }
+.victory-screen .draft-row .card .cname { font-size: 15.5px; min-height: 20px; }
+.victory-screen .draft-row .card .ctext { font-size: 12.5px; }
+.draft-row .card.picked { border: 3px solid #ffd166; box-shadow: 0 0 30px rgba(255,200,87,.85); }
+.draft-row .card.picked::after { content: '✓ DRAFTED'; }
+.draft-hint { margin-top: 10px; font-size: 15px; color: #ffe3a3; font-style: italic; min-height: 20px; }
+
+/* v4 fixes: power button layout, rail fit, rival rows, victory cards. */
+.hero-power { flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 12px; }
+.hero-power .hp-top { display: flex; align-items: center; gap: 9px; }
+.hero-power .hp-top b { flex: 1; font-size: 18px; letter-spacing: .02em; white-space: nowrap; }
+.hero-power .hp-icon { width: 36px; height: 36px; font-size: 18px; }
+.hero-power .hp-text { font-size: 13px; color: #e8dcbb; line-height: 1.3; }
+.hero-power.ready .hp-text { color: #6e4510; font-weight: bold; }
+.rail { gap: 6px; padding: 10px 12px; }
+.rail .hero-chip svg { width: 50px; height: 50px; }
+.rail .hp-bar { width: 78px; }
+.relic-chip { padding: 2px 10px 2px 3px; font-size: 14px; }
+.relic-chip i { width: 22px; height: 22px; }
+.lantern-block .lantern { width: 19px; height: 25px; }
+.rail .log { font-size: 12px; line-height: 1.35; }
+.rival-row b { font-size: 17.5px; white-space: nowrap; }
+.rival-row span { white-space: nowrap; }
+.rival-row .state small { font-size: 11.5px; white-space: nowrap; }
+.victory-screen .draft-row .card { height: 220px; }
+.victory-screen .draft-row .card .art { height: 80px; }
+.hero-power .hp-bottom { display: flex; align-items: center; gap: 8px; }
+.hero-power .hp-bottom .hp-text { flex: 1; }
+.hero-power .hp-state { font-size: 12px; padding: 3px 9px; }
+.rail { gap: 5px; }
+.relic-chip { font-size: 13.5px; padding: 1px 10px 1px 3px; }
+.crown-pip { padding: 3px 8px; font-size: 14px; }
+.lantern-block .energy-num { font-size: 20px; }
+.lantern-block .energy-num small { font-size: 14px; }
+.rail h3 { font-size: 13.5px; letter-spacing: .14em; }
+.lantern-block .energy-num { white-space: nowrap; margin-left: auto; }
+.hero-power { padding: 7px 12px; }
+.hero-power .hp-icon { width: 32px; height: 32px; }
+.lantern-block .lantern { width: 18px; height: 23px; }
+.relic-chips { gap: 3px; }
+.rail .hero-chip svg { width: 46px; height: 46px; }
+.rail .log div { padding: 2px 0; }

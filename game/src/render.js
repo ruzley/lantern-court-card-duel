@@ -1,9 +1,9 @@
 // Lantern Court rendering: title + campaign map, the duel table, and the
 // victory / defeat screens. Pure string builders; main.js wires the events.
 
-import { COURTS, ELEMENTS, RIVALS, cardById } from './cards.js';
+import { COURTS, ELEMENTS, HEROES, RELICS, RIVALS, RIVAL_RELICS, cardById, heroForElement, relicById } from './cards.js';
 import { cardArt, courtBackdrop, heroMedallion, lanternSvg } from './art.js';
-import { crownCount, fusionPreview, intentFoiled, starsFor } from './engine.js';
+import { canUseHeroPower, crownCount, fusionPreview, hasRelic, heroPowerCost, intentFoiled, starsFor } from './engine.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const elVars = (el) => `--el:${ELEMENTS[el].color};--el-glow:${ELEMENTS[el].glow}`;
@@ -51,17 +51,53 @@ function unitHtml(unit, { mine, targetable, intentHere = false }) {
 
 function heroChip(side, rival, isRival) {
   const pct = Math.max(0, Math.min(100, (side.hp / side.maxHp) * 100));
+  const hero = side.hero;
   const medallion = isRival
     ? heroMedallion(rival, 82)
-    : heroMedallion({ name: 'Guest', hue: '#ffc857', symbol: '✦', look: 'guest' }, 66);
+    : heroMedallion({ look: hero.look, hue: hero.hue }, 66);
+  const name = isRival ? side.name : hero.name;
+  const sub = isRival ? rival.title : `${hero.title} · you`;
+  const rivalMeta = isRival
+    ? `<span class="chip-meta">⚡ ${esc(hero.power.name)} · ${heroPowerCost(side)} lanterns${side.relics.length
+      ? ` &nbsp;·&nbsp; ${side.relics.map((id) => `${relicById(id).icon} ${esc(relicById(id).name)}`).join(' ')}` : ''}</span>`
+    : '';
   return `<div class="hero-chip">${medallion}
-    <div class="who"><b>${isRival ? esc(side.name) : 'Guest Duelist'}</b>
-      <span>${isRival ? esc(rival.title) : 'You, of the Night Court'}</span>
+    <div class="who"><b>${esc(name)}</b>
+      <span>${esc(sub)}</span>${rivalMeta}
       <div class="hp-row"><span class="hp-big"><span class="hp-heart">♥</span>${Math.max(0, side.hp)}</span>
         <div class="hp-bar"><div class="hp-fill" style="width:${pct}%"></div>
           <em>${Math.max(0, side.hp)} / ${side.maxHp}${side.shield ? ` &nbsp;<span class="shield-badge">🛡 ${side.shield}</span>` : ''}</em></div>
       </div>
     </div></div>`;
+}
+
+// The player's active hero power: one big, unmistakable button in the rail.
+function heroPowerHtml(state) {
+  const side = state.player;
+  const power = side.hero.power;
+  const cost = heroPowerCost(side);
+  const ready = canUseHeroPower(state, 'player');
+  const stateLabel = side.powerUsed ? 'USED' : ready ? '⚡ READY' : 'NOT YET';
+  return `<button type="button" class="hero-power ${ready ? 'ready' : ''} ${side.powerUsed ? 'used' : ''}"
+      style="${elVars(side.hero.el)}" data-action="hero-power"
+      aria-label="Hero power ${esc(power.name)}, cost ${cost} lanterns. ${esc(power.text)}">
+    <span class="hp-top"><span class="hp-icon">${power.icon}</span>
+      <b>${esc(power.name)}</b></span>
+    <span class="hp-bottom"><small class="hp-text">${cost} lanterns · ${esc(power.text)}</small>
+      <span class="hp-state">${stateLabel}</span></span>
+  </button>`;
+}
+
+// Relics carried into this duel, always on show in the left rail.
+function relicShelfHtml(side) {
+  const chips = side.relics.length
+    ? side.relics.map((id) => {
+      const r = relicById(id);
+      return `<span class="relic-chip" style="${elVars(r.el)}" title="${esc(r.name)} — ${esc(r.text)}"><i>${r.icon}</i>${esc(r.name)}</span>`;
+    }).join('')
+    : '<span class="relic-empty">Win a duel to draft your first relic.</span>';
+  return `<div class="relic-shelf"><h3>✦ Relics · ${side.relics.length}/${RELICS.length}</h3>
+    <div class="relic-chips">${chips}</div></div>`;
 }
 
 function intentBox(state) {
@@ -73,7 +109,8 @@ function intentBox(state) {
     <div class="i-label">⚠ RIVAL INTENT — NEXT TURN</div>
     <div class="i-text">${icon} ${esc(intent.text)}${intent.lethal ? ' <b class="lethal">LETHAL!</b>' : ''}</div>
     <div class="i-sub">${foiled ? '✓ Foiled — well played, duelist.'
-      : 'Answer it now: remove the striker, raise a Guard, or mend.'}</div>
+      : 'Answer it now: remove the striker, raise a Guard, or mend.'}${!state.rival.powerUsed
+      ? `<br>⚡ Rival power ready: <b>${esc(state.rival.hero.power.name)}</b> (${heroPowerCost(state.rival)} lanterns)` : ''}</div>
   </div>`;
 }
 
@@ -103,7 +140,8 @@ function fusePreviewHtml(state, ui, lane) {
   if (ui.selected == null) return '';
   const card = cardById(state.player.hand[ui.selected]);
   const preview = card && fusionPreview(state.player.board[lane], card, lane,
-    state.harmony.lastEl === card.el ? state.harmony.chain : 0);
+    state.harmony.lastEl === card.el ? state.harmony.chain : 0,
+    hasRelic(state.player, 'phoenix-feather'));
   if (!preview) return '';
   return `<div class="fuse-preview">✦ FUSE ✦<span>→ ${esc(preview.name)} <b>${preview.atk}/${preview.hp}</b>${preview.guard ? ' 🛡' : ''}${preview.swift ? ' Swift' : ''}</span></div>`;
 }
@@ -187,20 +225,18 @@ export function duelHtml(state, ui) {
     <div class="arena">
       <aside class="rail panel">
         ${heroChip(p, rival, false)}
-        <div>
-          <h3>🏮 Lanterns</h3>
-          <div class="energy-num">${p.lanterns} <small>/ ${p.maxLanterns} lit · grows to 9</small></div>
+        ${heroPowerHtml(state)}
+        <div class="lantern-block">
+          <h3>🏮 Lanterns <span class="energy-num">${p.lanterns}<small> of ${p.maxLanterns} lit</small></span></h3>
           <div class="lantern-row">${lanterns}</div>
         </div>
+        ${relicShelfHtml(p)}
         <div>
           <h3>♛ Court Crowns</h3>
           <div class="crown-row">${crowns}</div>
-          <div style="font-size:13px;color:#cfc3f5;margin-top:5px">Hold all three at dawn: draw + mend 2.</div>
         </div>
-        <div class="fusion-teach">✦ <b>LANTERN FUSION</b><span>Play a unit onto a same-element ally — they merge into one evolved unit.</span></div>
         <div class="log-wrap">
-          <h3>📜 Duel Log</h3>
-          <div class="log">${state.log.slice(0, 3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+          <div class="log">${state.log.slice(0, 1).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
         </div>
       </aside>
       <div class="courts">${courts}${strikeFxHtml(ui)}</div>
@@ -233,38 +269,57 @@ export function titleHtml(campaign, ui) {
     const cleared = i < campaign.cleared;
     const next = i === campaign.cleared;
     const locked = i > campaign.cleared;
+    const relic = RIVAL_RELICS[i] ? relicById(RIVAL_RELICS[i]) : null;
     return `<button type="button" class="rival-row ${cleared ? 'cleared' : ''} ${next ? 'next' : ''}"
         data-rival="${i}" ${locked ? 'disabled' : ''}>
       <span class="step">STEP ${i + 1}</span>
       ${heroMedallion(rival, 56)}
       <span><b>${esc(rival.name)}</b><span>${esc(rival.title)} · ♥ ${rival.hp}</span></span>
       <span class="state">${cleared ? '✓ Lit' : next ? '▶ Duel now' : '🔒 Dark'}
-        <small>${ELEMENTS[rival.el].glyph} ${ELEMENTS[rival.el].name} court</small></span>
+        <small>${ELEMENTS[rival.el].glyph} ${ELEMENTS[rival.el].name} · ⚡ ${esc(heroForElement(rival.el).power.name)}${relic ? ` · ${relic.icon} ${esc(relic.name)}` : ''}</small></span>
     </button>`;
   }).join('');
   const diffs = ['casual', 'court', 'champion'].map((d) =>
     `<button class="ghost-btn ${ui.difficulty === d ? 'active' : ''}" data-difficulty="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('');
+  const heroCards = HEROES.map((hero) => {
+    const chosen = campaign.heroId === hero.id;
+    return `<button type="button" class="hero-card ${chosen ? 'chosen' : ''}" style="${elVars(hero.el)}"
+        data-hero="${hero.id}" aria-label="Play as ${esc(hero.name)}, ${esc(hero.title)}">
+      ${heroMedallion({ look: hero.look, hue: hero.hue }, 62)}
+      <b>${esc(hero.name)}</b>
+      <span class="hero-el">${ELEMENTS[hero.el].glyph} ${ELEMENTS[hero.el].name}</span>
+      <span class="hero-power-name">⚡ ${esc(hero.power.name)} · ${hero.power.cost} lanterns</span>
+      <small>${esc(hero.power.text)}</small>
+      ${chosen ? '<span class="hero-chosen">✓ YOUR HERO</span>' : ''}
+    </button>`;
+  }).join('');
+  const carried = (campaign.relics || []).map((id) => {
+    const r = relicById(id);
+    return r ? `${r.icon} ${esc(r.name)}` : '';
+  }).filter(Boolean).join(' · ');
   return `${courtBackdrop()}
   <div class="screen title-screen">
     <div>
-      <h1 class="game-title">LANTERN<br>COURT<span class="thin">DUEL OF THE NINE LANTERNS</span></h1>
-      <p class="tagline">Eight rivals hold the night court. Chain Harmony, fuse same-element
-        allies into evolved units, crown all three courts, and light every lantern.</p>
+      <h1 class="game-title">LANTERN COURT<span class="thin">DUEL OF THE NINE LANTERNS</span></h1>
+      <div class="counts-pill">36 CARDS &nbsp;·&nbsp; 3 HEROES &nbsp;·&nbsp; 12 RELICS &nbsp;·&nbsp; 8 RIVALS</div>
+      <p class="tagline">Eight rivals hold the night court. Chain Harmony, fuse allies into
+        evolved units, unleash your hero power, and draft relics as you climb.</p>
+      <div class="hero-label">✦ CHOOSE YOUR HERO ✦</div>
+      <div class="hero-row">${heroCards}</div>
       <div class="how">
-        <div>🏮 <b>Lanterns</b> are your energy — one more lights each dawn, up to nine.</div>
-        <div>✦ <b>Harmony ×N</b> — play the same element in a row; spells and dancers grow stronger.</div>
-        <div>♛ <b>Crowns</b> — rule Ember, Tide and Thorn courts at dawn to draw and mend.</div>
-        <div>✦ <b>Lantern Fusion</b> — play a unit onto a same-element ally to merge them into one evolved unit.</div>
-        <div>🃏 Win a duel, then <b>draft 1 of 3</b> new cards into your deck.</div>
+        <div>✦ <b>Harmony ×N + Lantern Fusion</b> — chain one element, then merge a same-element pair into an evolved unit.</div>
+        <div>⚠ <b>Rival Intent</b> — every rival move (and hero power) is telegraphed. Foil it.</div>
+        <div>✦ <b>Relic draft</b> — win a duel, draft 1 of 3 relics <i>and</i> 1 of 3 cards. Relics stay all campaign.</div>
       </div>
-      <div class="diff-row"><span style="letter-spacing:.14em;color:#ffc857">DIFFICULTY</span>${diffs}</div>
-      <button id="begin-btn" class="gold-btn" data-action="begin">🏮 Begin the Duel</button>
-      <div class="title-foot">Deck: ${campaign.deck.length} cards · Lanterns lit: ${campaign.cleared} of 8 ·
-        Score: ${campaign.score}<br>Mouse + keys 1–8, Enter to end turn. Works fully offline.</div>
+      <div class="diff-row"><span style="letter-spacing:.14em;color:#ffc857">DIFFICULTY</span>${diffs}
+        <button id="begin-btn" class="gold-btn" data-action="begin">🏮 Begin</button></div>
+      <div class="title-foot">Deck: ${campaign.deck.length} cards · Lanterns lit: ${campaign.cleared} of 8 · Score: ${campaign.score}<br>
+        ✦ Relics ${(campaign.relics || []).length}/${RELICS.length}${carried ? `: ${carried}` : ' — win a duel to draft your first'}<br>
+        Mouse + keys 1–8, H hero power, Enter end turn. Works fully offline.</div>
     </div>
     <section class="campaign panel">
       <h2>✦ THE EIGHT STEPS ✦</h2>
-      <p>Climb the court steps. Each rival you defeat lights another lantern — and offers a draft.</p>
+      <p>Climb the court steps. Each rival you defeat lights another lantern — and offers a relic + card draft.</p>
       <div class="rival-list">${rows}</div>
     </section>
   </div>`;
@@ -278,29 +333,53 @@ function lanternFlourishHtml(dim = false) {
     `<span class="rise-lantern" style="left:${x}%;top:${y}%;--rise:${i}">${lanternSvg(true, ['#ffc857', '#ff7a59', '#2fd4c4', '#ff8fb2'][i % 4]).replace('<svg', `<svg width="${size}" height="${Math.round(size * 1.33)}"`)}</span>`).join('')}</div>`;
 }
 
-export function victoryHtml(state, draftIds, campaign) {
+export function victoryHtml(state, draftIds, campaign, relicDraftIds = [], picks = {}) {
   const rival = RIVALS[state.rivalIndex];
   const stars = starsFor(state);
   const starRow = [1, 2, 3].map((i) => `<span class="${i <= stars ? '' : 'dim'}">★</span>`).join('');
   const finalWin = state.rivalIndex === RIVALS.length - 1;
+  const relicCards = relicDraftIds.length
+    ? relicDraftIds.map((id, i) => {
+      const r = relicById(id);
+      return `<button type="button" class="relic-card ${picks.relic === i ? 'picked' : ''}"
+          style="${elVars(r.el)}" data-relic-draft="${i}"
+          aria-label="Draft relic ${esc(r.name)}: ${esc(r.text)}">
+        <span class="relic-icon">${r.icon}</span>
+        <b>${esc(r.name)}</b>
+        <span class="relic-el">${ELEMENTS[r.el].glyph} ${ELEMENTS[r.el].name} relic</span>
+        <small>${esc(r.text)}</small>
+        ${picks.relic === i ? '<span class="pick-tag">✓ DRAFTED</span>' : ''}
+      </button>`;
+    }).join('')
+    : '<div class="relic-complete">✦ Relic collection complete — all 12 carried! ✦</div>';
   return `${courtBackdrop()}${lanternFlourishHtml()}
-  <div class="screen end-screen">
+  <div class="screen end-screen victory-screen">
     <div class="end-word">VICTORY</div>
-    <div class="end-portrait">${heroMedallion(rival, 116)}<span class="bowed">✓ ${esc(rival.name)} bows to you</span></div>
-    <div class="stars">${starRow}</div>
+    <div class="end-portrait victory-portrait">${heroMedallion(rival, 84)}
+      <span class="bowed">✓ ${esc(rival.name)} bows to you</span>
+      <span class="stars">${starRow}</span></div>
     <p class="end-sub">${finalWin
-      ? 'The Lantern Sovereign bows. All nine lanterns burn for you, Guest Duelist — the night court is yours.'
+      ? 'The Lantern Sovereign bows. All nine lanterns burn for you — the night court is yours.'
       : `${esc(rival.name)} bows and lights your lantern. “${esc(rival.taunt)}” — not tonight.`}</p>
     <div class="end-stats">
       <div class="panel"><b>${state.score}</b>duel score</div>
       <div class="panel"><b>♥ ${Math.max(0, state.player.hp)}</b>health kept</div>
       <div class="panel"><b>×${state.harmony.best}</b>best Harmony</div>
       <div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>
+      <div class="panel"><b>✦ ${(campaign.relics || []).length}/${RELICS.length}</b>relics carried</div>
     </div>
-    <div class="draft-title">✦ CHOOSE YOUR REWARD — DRAFT 1 OF 3 INTO YOUR DECK ✦</div>
+    <div class="draft-title">✦ DRAFT 1 OF 3 RELICS — YOURS FOR THE WHOLE CAMPAIGN ✦</div>
+    <div class="relic-draft-row">${relicCards}</div>
+    <div class="draft-title">🃏 THEN DRAFT 1 OF 3 CARDS INTO YOUR DECK 🃏</div>
     <div class="draft-row">
-      ${draftIds.map((id, i) => cardHtml(id, { seed: i + 11, dataAttrs: `data-draft="${i}"` })).join('')}
+      ${draftIds.map((id, i) => cardHtml(id, {
+        seed: i + 11, dataAttrs: `data-draft="${i}"`,
+        extraClass: picks.card === i ? 'picked' : '',
+      })).join('')}
     </div>
+    <div class="draft-hint">${relicDraftIds.length && picks.relic == null
+      ? 'Pick one relic and one card to continue.'
+      : picks.card == null ? 'Relic drafted — now pick your card.' : ''}</div>
   </div>`;
 }
 
@@ -317,12 +396,13 @@ export function defeatHtml(state, campaign) {
       <div class="panel"><b>×${state.harmony.best}</b>best Harmony</div>
       <div class="panel"><b>${crownCount(state, 'player')} ♛</b>crowns held</div>
       <div class="panel"><b>${campaign.cleared} / 8</b>lanterns lit</div>
+      <div class="panel"><b>✦ ${(campaign.relics || []).length}/${RELICS.length}</b>relics kept</div>
     </div>
     <div class="panel" style="padding:16px 26px;max-width:760px;font-size:16.5px;line-height:1.5">
       <b style="color:#ffd166">Court wisdom:</b> read the <b>Rival Intent</b> banner every turn and
-      foil it — remove the telegraphed striker or park a Guard in its court. Fuse a
-      same-element pair into one evolved unit when a court must hold, and save matching
-      elements to build Harmony before casting Spark Rite.
+      foil it — remove the telegraphed striker or park a Guard in its court. Spend your
+      <b>hero power</b> (⚡, key H) every turn, fuse a same-element pair when a court must
+      hold, and let your drafted <b>relics</b> carry the climb.
     </div>
     <div class="end-actions">
       <button class="gold-btn" data-action="retry">🏮 Duel Again</button>

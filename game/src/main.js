@@ -2,11 +2,11 @@
 // deterministic screenshot states (?shot=duel|title|victory|defeat) and a
 // self-test mode (?test=1) that exercises the engine end to end.
 
-import { RIVALS, STARTER_DECK, cardById } from './cards.js';
+import { CARD_POOL, HEROES, RELICS, RIVALS, STARTER_DECK, cardById, relicById } from './cards.js';
 import {
-  beginTurn, canPlay, computeIntent, crownCount, draftChoices, endTurn,
-  fusionPreview, intentFoiled, logLine, newDuel, playCard, rivalTakeTurn,
-  unitStrike, updateCrowns,
+  beginTurn, canPlay, canUseHeroPower, computeIntent, crownCount, draftChoices, endTurn,
+  fusionPreview, hasRelic, heroPowerCost, intentFoiled, logLine, newDuel, playCard,
+  relicDraftChoices, rivalTakeTurn, unitStrike, updateCrowns, useHeroPower,
 } from './engine.js';
 import { defeatHtml, duelHtml, titleHtml, victoryHtml } from './render.js';
 import { isMuted, setMuted, sfx } from './audio.js';
@@ -27,10 +27,16 @@ function loadCampaign() {
     const raw = localStorage.getItem('lantern-court-campaign');
     if (raw) {
       const saved = JSON.parse(raw);
-      if (Array.isArray(saved.deck) && saved.deck.length >= 12) return saved;
+      if (Array.isArray(saved.deck) && saved.deck.length >= 12) {
+        return {
+          cleared: saved.cleared || 0, deck: saved.deck, score: saved.score || 0,
+          heroId: HEROES.some((h) => h.id === saved.heroId) ? saved.heroId : 'asha',
+          relics: Array.isArray(saved.relics) ? saved.relics.filter((id) => relicById(id)) : [],
+        };
+      }
     }
   } catch { /* storage unavailable: play session-only */ }
-  return { cleared: 0, deck: [...STARTER_DECK], score: 0 };
+  return { cleared: 0, deck: [...STARTER_DECK], score: 0, heroId: 'asha', relics: [] };
 }
 const campaign = loadCampaign();
 function saveCampaign() {
@@ -41,6 +47,8 @@ let screen = 'title';
 let difficulty = 'court';
 let state = null;
 let draftIds = [];
+let relicDraftIds = [];
+let victoryPicks = { relic: null, card: null };
 const ui = { selected: null, targetLanes: [], hint: '', banner: null, muted: false, strikeFx: null, fusionFx: null };
 
 function defaultHint() {
@@ -54,7 +62,7 @@ function defaultHint() {
 function render() {
   if (screen === 'title') stage.innerHTML = titleHtml(campaign, { difficulty });
   else if (screen === 'duel') stage.innerHTML = duelHtml(state, ui);
-  else if (screen === 'victory') stage.innerHTML = victoryHtml(state, draftIds, campaign);
+  else if (screen === 'victory') stage.innerHTML = victoryHtml(state, draftIds, campaign, relicDraftIds, victoryPicks);
   else if (screen === 'defeat') stage.innerHTML = defeatHtml(state, campaign);
   for (const side of state ? [state.player, state.rival] : []) {
     for (const unit of side.board) if (unit) unit.flash = null;
@@ -65,6 +73,8 @@ function startDuel(rivalIndex) {
   state = newDuel({
     rivalIndex, difficulty,
     playerDeck: campaign.deck,
+    heroId: campaign.heroId,
+    playerRelics: campaign.relics,
     seed: (Date.now() % 100000) + rivalIndex * 131,
   });
   ui.selected = null;
@@ -81,6 +91,8 @@ function afterAction() {
   ui.targetLanes = [];
   if (state.phase === 'won') {
     draftIds = draftChoices(state);
+    relicDraftIds = relicDraftChoices(state, campaign.relics);
+    victoryPicks = { relic: null, card: null };
     campaign.score += state.score;
     if (state.rivalIndex >= campaign.cleared) campaign.cleared = Math.min(8, state.rivalIndex + 1);
     saveCampaign();
@@ -135,7 +147,9 @@ function selectHand(index) {
     ? [0, 1, 2].find((l) => fusionPreview(state.player.board[l], card, l)) : undefined;
   const fusePreview = fuseLane != null
     ? fusionPreview(state.player.board[fuseLane], card, fuseLane,
-      state.harmony.lastEl === card.el ? state.harmony.chain : 0) : null;
+      state.harmony.lastEl === card.el
+        ? state.harmony.chain + (hasRelic(state.player, 'harmony-bell') ? 1 : 0) : 0,
+      hasRelic(state.player, 'phoenix-feather')) : null;
   ui.hint = card.kind === 'unit'
     ? (fusePreview
       ? `<b>${card.name}</b> selected — <b>✦ FUSE ✦</b> onto ${state.player.board[fuseLane].name} → <b>${fusePreview.name} ${fusePreview.atk}/${fusePreview.hp}</b>, or place it in an empty court.`
@@ -193,8 +207,19 @@ function doEndTurn() {
   }, 750);
 }
 
+// Victory draft: one relic AND one card; both picks land, then back to title.
+function finishVictoryDraft() {
+  const needRelic = relicDraftIds.length > 0 && victoryPicks.relic == null;
+  if (needRelic || victoryPicks.card == null) { render(); return; }
+  if (victoryPicks.relic != null) campaign.relics.push(relicDraftIds[victoryPicks.relic]);
+  campaign.deck.push(draftIds[victoryPicks.card]);
+  saveCampaign();
+  screen = 'title';
+  render();
+}
+
 stage.addEventListener('click', (event) => {
-  const el = event.target.closest('[data-action],[data-hand],[data-slot],[data-unit],[data-rival],[data-difficulty],[data-draft]');
+  const el = event.target.closest('[data-action],[data-hand],[data-slot],[data-unit],[data-rival],[data-difficulty],[data-draft],[data-relic-draft],[data-hero]');
   if (!el) return;
   const action = el.dataset.action;
   if (action === 'begin') startDuel(Math.min(campaign.cleared, 7));
@@ -202,15 +227,33 @@ stage.addEventListener('click', (event) => {
   else if (action === 'to-title') { screen = 'title'; render(); }
   else if (action === 'mute') { setMuted(!isMuted()); ui.muted = isMuted(); render(); }
   else if (action === 'end-turn') doEndTurn();
+  else if (action === 'hero-power' && screen === 'duel') {
+    if (useHeroPower(state, 'player').ok) { sfx.fusion(); afterAction(); }
+    else {
+      const power = state.player.hero.power;
+      ui.hint = state.player.powerUsed
+        ? `<b>${power.name}</b> is spent — it relights at dawn.`
+        : power.kind === 'blessing' && !state.player.board.some(Boolean)
+          ? `<b>${power.name}</b> needs a unit on the court to bless.`
+          : `<b>${power.name}</b> needs ${heroPowerCost(state.player)} lanterns — you have ${state.player.lanterns} lit.`;
+      sfx.hurt();
+      render();
+    }
+  }
   else if (action === 'concede') { state.player.hp = 0; state.phase = 'lost'; afterAction(); }
+  else if (el.dataset.hero && screen === 'title') {
+    campaign.heroId = el.dataset.hero; saveCampaign(); sfx.select(); render();
+  }
   else if (el.dataset.difficulty) { difficulty = el.dataset.difficulty; sfx.select(); render(); }
   else if (el.dataset.rival != null && screen === 'title') startDuel(Number(el.dataset.rival));
-  else if (el.dataset.draft != null) {
-    campaign.deck.push(draftIds[Number(el.dataset.draft)]);
-    saveCampaign();
+  else if (el.dataset.relicDraft != null && screen === 'victory') {
+    victoryPicks.relic = Number(el.dataset.relicDraft);
     sfx.draft();
-    screen = 'title';
-    render();
+    finishVictoryDraft();
+  } else if (el.dataset.draft != null && screen === 'victory') {
+    victoryPicks.card = Number(el.dataset.draft);
+    sfx.draft();
+    finishVictoryDraft();
   } else if (el.dataset.hand != null && screen === 'duel') selectHand(Number(el.dataset.hand));
   else if (el.dataset.slot && screen === 'duel') clickSlot(el.dataset.slot, Number(el.dataset.lane));
   else if (el.dataset.unit === 'mine' && screen === 'duel') {
@@ -238,6 +281,9 @@ addEventListener('keydown', (event) => {
   else if (event.key === 'Enter') doEndTurn();
   else if (event.key === 'Escape') { ui.selected = null; ui.targetLanes = []; ui.hint = defaultHint(); render(); }
   else if (event.key.toLowerCase() === 'm') { setMuted(!isMuted()); ui.muted = isMuted(); render(); }
+  else if (event.key.toLowerCase() === 'h') {
+    if (useHeroPower(state, 'player').ok) { sfx.fusion(); afterAction(); }
+  }
 });
 
 // ---------- deterministic screenshot states ----------
@@ -247,9 +293,13 @@ function unitAt(id, atk, hp, ready, guard = false) {
 }
 
 function shotDuel() {
-  state = newDuel({ rivalIndex: 3, difficulty: 'court', seed: 42 });
+  // Asha (Ember Spark ready) carrying three drafted relics vs Mira + Tide Pearl.
+  state = newDuel({
+    rivalIndex: 3, difficulty: 'court', seed: 42, heroId: 'asha',
+    playerRelics: ['ember-heart', 'phoenix-feather', 'harmony-bell'],
+  });
   state.round = 6;
-  state.player.hp = 24; state.player.shield = 3;
+  state.player.hp = 29; state.player.shield = 3; // 29/36: Ember Heart at work
   state.player.lanterns = 5; state.player.maxLanterns = 7;
   state.rival.hp = 19;
   // A real Lantern Fusion on the board: Pyre Serpent 7/6 ✦ Cinder Fox 2/1
@@ -263,22 +313,21 @@ function shotDuel() {
   };
   state.player.board = [phoenix, unitAt('harbour-turtle', 2, 8, false, true), unitAt('golden-owl', 3, 4, false)];
   state.rival.board = [unitAt('ash-stag', 4, 5, false, true), unitAt('tide-oracle', 2, 4, false), unitAt('briar-hound', 3, 3, false)];
-  state.player.hand = ['spark-rite', 'still-water', 'thorn-sprite', 'ember-dancer', 'lantern-moth'];
+  state.player.hand = ['spark-rite', 'storm-ray', 'thorn-sprite', 'kiln-golem', 'harvest-moon'];
   state.rival.hand = ['koi-squire', 'mist-crane', 'glass-shield', 'undertow'];
   state.player.deck = state.player.deck.slice(0, 11);
   state.harmony = { chain: 3, lastEl: 'ember', best: 3 };
   state.fusionCount.player = 1;
   state.log = [
     'FUSION! Pyre Serpent ✦ Cinder Fox → Phoenix Herald 8/7!',
-    'You play Lantern Moth — Harmony ×3!',
-    'Mira of the Tide Court plays Briar Hound.',
+    'Harmony ×3 — Ember Spark is ready (⚡).',
   ];
   updateCrowns(state);
   state.intent = computeIntent(state); // Ash Stag telegraphs its strike back
   ui.selected = 2; // Thorn Sprite: the Thorn Court advertises ✦ FUSE ✦
   ui.targetLanes = ['mine:2'];
   ui.strikeFx = { lane: 0, fromPlayer: true, dmg: 9 };
-  ui.hint = '<b>Thorn Sprite</b> selected — <b>✦ FUSE ✦</b> onto Golden Owl → <b>Briar Titan 4/6</b>.';
+  ui.hint = '<b>Thorn Sprite</b> selected — <b>✦ FUSE ✦</b> onto Golden Owl → <b>Briar Titan 5/7</b> (Phoenix Feather +1/+1).';
   screen = 'duel';
   render();
 }
@@ -287,24 +336,38 @@ function shotTitle() {
   campaign.cleared = 3;
   campaign.deck = [...STARTER_DECK, 'moon-whale', 'festival-fire', 'nine-lantern-dragon'];
   campaign.score = 1240;
+  campaign.heroId = 'asha';
+  campaign.relics = ['ember-heart', 'phoenix-feather', 'harmony-bell'];
   screen = 'title';
   render();
 }
 
 function shotVictory() {
-  state = newDuel({ rivalIndex: 7, difficulty: 'court', seed: 99 });
+  state = newDuel({
+    rivalIndex: 7, difficulty: 'court', seed: 99, heroId: 'asha',
+    playerRelics: ['ember-heart', 'phoenix-feather', 'harmony-bell', 'glass-aegis', 'lantern-oil', 'thorn-crown', 'tide-pearl'],
+  });
   state.phase = 'won';
-  state.player.hp = 17;
+  state.player.hp = 23;
   state.harmony.best = 4;
   state.score = 1180;
   campaign.cleared = 8;
-  draftIds = ['nine-lantern-dragon', 'moon-whale', 'lantern-blessing'];
+  campaign.heroId = 'asha';
+  campaign.relics = ['ember-heart', 'phoenix-feather', 'harmony-bell', 'glass-aegis', 'lantern-oil', 'thorn-crown', 'tide-pearl'];
+  relicDraftIds = ['dragon-hoard', 'moon-mirror', 'ember-blade'];
+  victoryPicks = { relic: 0, card: null };
+  draftIds = ['nine-lantern-dragon', 'kiln-golem', 'storm-ray'];
   screen = 'victory';
   render();
 }
 
 function shotDefeat() {
-  state = newDuel({ rivalIndex: 5, difficulty: 'court', seed: 5 });
+  state = newDuel({
+    rivalIndex: 5, difficulty: 'court', seed: 5, heroId: 'corin',
+    playerRelics: ['tide-pearl', 'koi-charm', 'glass-aegis', 'harmony-bell', 'lantern-oil'],
+  });
+  campaign.heroId = 'corin';
+  campaign.relics = ['tide-pearl', 'koi-charm', 'glass-aegis', 'harmony-bell', 'lantern-oil'];
   state.phase = 'lost';
   state.round = 9;
   state.harmony.best = 3;
@@ -467,6 +530,109 @@ function runSelfTest() {
   rivalTakeTurn(ai, 0.95);
   check('rival AI fuses a same-element pair',
     ai.rival.board[0]?.fused === true && ai.fusionCount.rival === 1);
+
+  // ---- v4: 36 cards, 3 heroes, 12 relics ----
+  check('card pool expanded to 36', CARD_POOL.length === 36
+    && new Set(CARD_POOL.map((c) => c.id)).size === 36);
+  check('3 heroes with distinct powers', HEROES.length === 3
+    && new Set(HEROES.map((h) => h.power.kind)).size === 3);
+  check('12 relics defined', RELICS.length === 12
+    && new Set(RELICS.map((r) => r.id)).size === 12);
+  // Hero powers: spark / mend / blessing, cost, once per turn
+  const hp1 = newDuel({ rivalIndex: 0, seed: 61, heroId: 'asha' });
+  hp1.player.lanterns = 5;
+  const rivalHp0 = hp1.rival.hp;
+  check('Ember Spark deals 2 for 2 lanterns',
+    useHeroPower(hp1, 'player').ok && rivalHp0 - hp1.rival.hp === 2 && hp1.player.lanterns === 3);
+  check('hero power is once per turn', !useHeroPower(hp1, 'player').ok);
+  hp1.turn = 'rival'; endTurn(hp1); // back to player: power relights
+  check('hero power relights at dawn', hp1.turn === 'player' && !hp1.player.powerUsed);
+  const hp2 = newDuel({ rivalIndex: 0, seed: 62, heroId: 'corin' });
+  hp2.player.lanterns = 2; hp2.player.hp = 20;
+  check('Tide Mend mends 3', useHeroPower(hp2, 'player').ok && hp2.player.hp === 23);
+  const hp3 = newDuel({ rivalIndex: 0, seed: 63, heroId: 'wren' });
+  hp3.player.lanterns = 2;
+  check('Briar Blessing refused with an empty court', !canUseHeroPower(hp3, 'player'));
+  hp3.player.board[1] = unitAt('koi-squire', 1, 3, false);
+  check('Briar Blessing gives +1/+1 to all units',
+    useHeroPower(hp3, 'player').ok && hp3.player.board[1].atk === 2 && hp3.player.board[1].hp === 4);
+  // Rival AI spends its hero power (Captain Cinder: Ember Spark)
+  const rp = newDuel({ rivalIndex: 2, seed: 64 });
+  rp.rival.hand = []; rp.rival.deck = []; rp.rival.discard = [];
+  rp.rival.board = [null, null, null]; rp.intent = null;
+  rp.rival.maxLanterns = 4; // dawn lights the 5th: spark is affordable
+  const playerHp0 = rp.player.hp;
+  endTurn(rp);
+  rivalTakeTurn(rp, 0.9);
+  check('rival AI uses its hero power', rp.player.hp === playerHp0 - 2 && rp.turn === 'player');
+  // Relic start-of-duel effects
+  const rs = newDuel({
+    rivalIndex: 0, seed: 65,
+    playerRelics: ['ember-heart', 'glass-aegis', 'tide-pearl', 'lantern-oil'],
+  });
+  check('Ember Heart +6 health, Glass Aegis 6 shield',
+    rs.player.hp === 36 && rs.player.maxHp === 36 && rs.player.shield === 6);
+  check('Tide Pearl opening hand is 6', rs.player.hand.length === 6);
+  check('Lantern Oil lights 2 lanterns on turn 1',
+    rs.player.maxLanterns === 2 && rs.player.lanterns === 2);
+  check('rival from step 4 carries a relic, step 1 carries none',
+    newDuel({ rivalIndex: 3, seed: 66 }).rival.relics.length === 1
+    && newDuel({ rivalIndex: 0, seed: 66 }).rival.relics.length === 0);
+  // Relic in-duel effects
+  const rf = newDuel({ rivalIndex: 0, seed: 67, playerRelics: ['phoenix-feather'] });
+  rf.player.lanterns = 9; rf.player.maxLanterns = 9;
+  rf.player.hand = ['pyre-serpent', 'cinder-fox'];
+  playCard(rf, 'player', 0, { lane: 0 });
+  const featherPreview = fusionPreview(rf.player.board[0], cardById('cinder-fox'), 0, 0, true);
+  playCard(rf, 'player', 0, { lane: 0 });
+  check('Phoenix Feather fusion is 9/8 (preview matches)',
+    featherPreview.atk === 9 && rf.player.board[0].atk === 9 && rf.player.board[0].hp === 8);
+  const rb = newDuel({ rivalIndex: 0, seed: 68, playerRelics: ['harmony-bell', 'ember-blade', 'briar-boots'] });
+  rb.player.lanterns = 9; rb.player.maxLanterns = 9;
+  rb.player.hand = ['cinder-fox', 'lantern-moth', 'spark-rite'];
+  playCard(rb, 'player', 0, { lane: 0 }); // Fox: blade +1 atk, boots +1 hp
+  check('Ember Blade + Briar Boots buff placed units',
+    rb.player.board[0].atk === 3 && rb.player.board[0].hp === 2);
+  playCard(rb, 'player', 0, { lane: 1 }); // Harmony x2
+  const rbRivalHp = rb.rival.hp;
+  playCard(rb, 'player', 0, { hero: 'rival' }); // Spark Rite at Harmony x3 + bell
+  check('Harmony Bell adds +1 chain power (Spark Rite deals 6 at x3)',
+    rbRivalHp - rb.rival.hp === 6);
+  const rk = newDuel({ rivalIndex: 0, seed: 69, heroId: 'corin', playerRelics: ['koi-charm', 'moon-mirror', 'dragon-hoard'] });
+  rk.player.hp = 20; rk.player.lanterns = 1;
+  check('Moon Mirror: hero power costs 1', heroPowerCost(rk.player) === 1);
+  check('Koi Charm: Tide Mend mends 5',
+    useHeroPower(rk, 'player').ok && rk.player.hp === 25);
+  const shieldBefore = rk.player.shield;
+  rk.turn = 'rival'; endTurn(rk);
+  check('Dragon Hoard grants 3 shield at dawn', rk.player.shield === shieldBefore + 3);
+  const rc = newDuel({ rivalIndex: 0, seed: 70, playerRelics: ['thorn-crown'] });
+  rc.player.board = [unitAt('thorn-sprite', 2, 2, false), unitAt('koi-squire', 1, 3, false), unitAt('briar-hound', 3, 3, false)];
+  rc.rival.board = [null, null, null];
+  rc.player.hp = 20;
+  updateCrowns(rc);
+  rc.turn = 'rival';
+  endTurn(rc);
+  check('Thorn Crown: three-crown dawn mends 4', rc.player.hp === 24);
+  // Relic draft: distinct, excludes owned
+  const rd = newDuel({ rivalIndex: 0, seed: 71 });
+  const picks1 = relicDraftChoices(rd, ['ember-heart', 'tide-pearl']);
+  check('relic draft offers 3 distinct unowned relics',
+    picks1.length === 3 && new Set(picks1).size === 3
+    && !picks1.includes('ember-heart') && !picks1.includes('tide-pearl'));
+  check('relic draft is empty when all 12 are owned',
+    relicDraftChoices(rd, RELICS.map((r) => r.id)).length === 0);
+  // New cards are playable in the engine
+  const nc = newDuel({ rivalIndex: 0, seed: 72 });
+  nc.player.lanterns = 9; nc.player.maxLanterns = 9;
+  nc.player.hand = ['kiln-golem', 'storm-ray', 'harvest-moon'];
+  playCard(nc, 'player', 0, { lane: 0 });
+  playCard(nc, 'player', 0, { lane: 1 });
+  nc.player.lanterns = 9;
+  playCard(nc, 'player', 0, {});
+  check('new cards play: Kiln Golem Guard, Storm Ray Swift, Harvest Moon buffs',
+    nc.player.board[0].guard && nc.player.board[0].atk === 6
+    && nc.player.board[1].swift && nc.player.board[1].atk === 5);
   const passed = results.filter((r) => r.startsWith('PASS')).length;
   const report = `LANTERN COURT SELF-TEST: ${passed}/${results.length} passed\n${results.join('\n')}`;
   console.log(report);
